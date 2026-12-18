@@ -14,8 +14,38 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  plan:
+    name: Select changed packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+      has_modules: ${{ steps.matrix.outputs.has_modules }}
+      shared: ${{ steps.matrix.outputs.shared }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install MoonBit
+        uses: ./.github/actions/setup-moonbit
+        with:
+          version: nightly
+
+      - name: Update the Mooncakes index
+        run: moon update
+
+      - name: Select changed packages
+        id: matrix
+        env:
+          CI_EVENT: ${{ github.event_name }}
+          CI_BASE: ${{ github.event.before || github.event.pull_request.base.sha }}
+        run: moon run scripts/ci_matrix.mbtx
+
   test:
-    name: Test and cover (${{ matrix.flag }})
+    name: Test ${{ matrix.module }} (${{ matrix.flag }})
+    needs: plan
+    if: needs.plan.outputs.has_modules == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     permissions:
@@ -23,15 +53,7 @@ jobs:
       id-token: write
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            flag: linux
-          # The official MoonBit macOS toolchain requires ARM64; pin the maintained image.
-          - os: macos-15
-            flag: macos
-          - os: windows-latest
-            flag: windows
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
       # The SIMD API is experimental; toolchain versions are recorded in the logs.
       MOONBIT_INSTALL_VERSION: nightly
@@ -58,17 +80,95 @@ jobs:
       - name: Update the Mooncakes index
         run: moon update
 
-      - name: Check all supported backends
-        run: moon check --target all --deny-warn
+      - name: Check module on all supported backends
+        run: moon check ./${{ matrix.module }} --target all --deny-warn
 
       - name: Generate public interfaces
-        run: moon info
+        run: moon info ./${{ matrix.module }}
 
       - name: Format MoonBit sources
-        run: moon fmt
+        run: moon fmt ./${{ matrix.module }}
+
+      - name: Check module benchmark adapters
+        run: moon -C benchmarks check --target all --deny-warn ${{ matrix.bench_paths }}
+
+      - name: Generate module benchmark interfaces
+        run: moon -C benchmarks info ${{ matrix.bench_paths }}
+
+      - name: Verify generated and formatted files
+        run: git diff --exit-code -- ${{ matrix.module }} benchmarks
+
+      - name: Verify module benchmark adapters
+        run: moon -C benchmarks test --target all ${{ matrix.bench_paths }}
+
+      - name: Test module on all supported backends
+        run: moon test ./${{ matrix.module }} --target all
+
+      - name: Test native with coverage
+        run: moon test ./${{ matrix.module }} --target native --enable-coverage
+
+      - name: Generate filtered native Cobertura report
+        run: moon run scripts/coverage_report.mbtx ${{ matrix.flag }} ${{ matrix.module }}
+
+      - name: Test JavaScript string paths with coverage
+        if: matrix.module == 'string'
+        run: moon test string --target js --enable-coverage --target-dir _build/string-js-coverage
+
+      - name: Generate the JavaScript string coverage report
+        if: matrix.module == 'string'
+        run: moon run scripts/coverage_report.mbtx ${{ matrix.flag }} --string-js
+
+      - name: List coverage reports
+        id: coverage
+        shell: bash
+        run: |
+          files=$(printf '%s,' coverage-*.xml)
+          echo "files=${files%,}" >> "$GITHUB_OUTPUT"
+
+      - name: Save the coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ matrix.module }}-${{ matrix.flag }}
+          path: coverage-*.xml
+          if-no-files-found: error
+
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@v5
+        with:
+          use_oidc: true
+          files: ${{ steps.coverage.outputs.files }}
+          flags: ${{ matrix.flag }}
+          name: ${{ matrix.module }}-${{ matrix.flag }}
+          disable_search: true
+          fail_ci_if_error: true
+
+  checks:
+    name: Shared checks
+    needs: plan
+    if: needs.plan.outputs.shared == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js for the JavaScript backend
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install MoonBit
+        uses: ./.github/actions/setup-moonbit
+        with:
+          version: nightly
+
+      - name: Record toolchain versions
+        run: moon version --all
+
+      - name: Update the Mooncakes index
+        run: moon update
 
       - name: Check benchmark automation formatting
-        run: moon fmt --check scripts/benchmark.mbtx scripts/benchmark_matrix.mbtx scripts/benchmark_report.mbtx scripts/coverage_report.mbtx scripts/url_fixtures.mbtx scripts/url_oracle.mbtx scripts/utf8_oracle.mbtx scripts/atoi_oracle.mbtx scripts/ryu_tables.mbtx scripts/ryu_oracle.mbtx scripts/ryu_benchmark_report.mbtx scripts/memchr_fixtures.mbtx scripts/memchr_benchmark_report.mbtx
+        run: moon fmt --check scripts/benchmark.mbtx scripts/benchmark_matrix.mbtx scripts/benchmark_report.mbtx scripts/ci_matrix.mbtx scripts/coverage_report.mbtx scripts/url_fixtures.mbtx scripts/url_oracle.mbtx scripts/utf8_oracle.mbtx scripts/atoi_oracle.mbtx scripts/ryu_tables.mbtx scripts/ryu_oracle.mbtx scripts/ryu_benchmark_report.mbtx scripts/memchr_fixtures.mbtx scripts/memchr_benchmark_report.mbtx
 
       - name: Check comparison module
         run: moon -C benchmarks check --target all --deny-warn
@@ -88,52 +188,14 @@ jobs:
       - name: Test benchmark matrix planning
         run: moon run scripts/benchmark_matrix.mbtx --self-test
 
+      - name: Test CI matrix planning
+        run: moon run scripts/ci_matrix.mbtx --self-test
+
+      - name: Generate public interfaces
+        run: moon info
+
+      - name: Format MoonBit sources
+        run: moon fmt
+
       - name: Verify generated and formatted files
         run: git diff --exit-code
-
-      - name: Test all supported backends
-        run: moon test --target all
-
-      - name: Test native with coverage
-        run: moon test --target native --enable-coverage
-
-      - name: Generate filtered native Cobertura reports
-        run: moon run scripts/coverage_report.mbtx ${{ matrix.flag }} crc32 url utf8 base64 atoi argminmax uuid ryu memchr wc bytecount string pinyin
-
-      - name: Test JavaScript string paths with coverage
-        run: moon test string --target js --enable-coverage --target-dir _build/string-js-coverage
-
-      - name: Generate the JavaScript string coverage report
-        run: moon run scripts/coverage_report.mbtx ${{ matrix.flag }} --string-js
-
-      - name: Save the coverage report
-        uses: actions/upload-artifact@v4
-        with:
-          name: coverage-${{ matrix.flag }}
-          path: |
-            coverage-crc32-${{ matrix.flag }}.xml
-            coverage-url-${{ matrix.flag }}.xml
-            coverage-utf8-${{ matrix.flag }}.xml
-            coverage-base64-${{ matrix.flag }}.xml
-            coverage-atoi-${{ matrix.flag }}.xml
-            coverage-argminmax-${{ matrix.flag }}.xml
-            coverage-uuid-${{ matrix.flag }}.xml
-            coverage-ryu-${{ matrix.flag }}.xml
-            coverage-memchr-${{ matrix.flag }}.xml
-            coverage-memchr-memmem-${{ matrix.flag }}.xml
-            coverage-wc-${{ matrix.flag }}.xml
-            coverage-bytecount-${{ matrix.flag }}.xml
-            coverage-string-${{ matrix.flag }}.xml
-            coverage-string-js-${{ matrix.flag }}.xml
-            coverage-pinyin-${{ matrix.flag }}.xml
-          if-no-files-found: error
-
-      - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v5
-        with:
-          use_oidc: true
-          files: coverage-crc32-${{ matrix.flag }}.xml,coverage-url-${{ matrix.flag }}.xml,coverage-utf8-${{ matrix.flag }}.xml,coverage-base64-${{ matrix.flag }}.xml,coverage-atoi-${{ matrix.flag }}.xml,coverage-argminmax-${{ matrix.flag }}.xml,coverage-uuid-${{ matrix.flag }}.xml,coverage-ryu-${{ matrix.flag }}.xml,coverage-memchr-${{ matrix.flag }}.xml,coverage-memchr-memmem-${{ matrix.flag }}.xml,coverage-wc-${{ matrix.flag }}.xml,coverage-bytecount-${{ matrix.flag }}.xml,coverage-string-${{ matrix.flag }}.xml,coverage-string-js-${{ matrix.flag }}.xml,coverage-pinyin-${{ matrix.flag }}.xml
-          flags: ${{ matrix.flag }}
-          name: workspace-${{ matrix.flag }}
-          disable_search: true
-          fail_ci_if_error: true

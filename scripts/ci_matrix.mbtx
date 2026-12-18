@@ -1,0 +1,192 @@
+----
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/shell",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+}
+----
+
+///|
+/// Reads the direct workspace member names without maintaining another module catalog.
+async fn workspace_libraries() -> Array[String] {
+  let source = @fs.read_text("moon.work")
+  let result : Array[String] = []
+  for token in source.split("\"") {
+    if token.has_prefix("./") {
+      let name = token[2:].to_owned()
+      guard !name.is_empty() &&
+        name.all(char => char is ('a'..<='z' | '0'..<='9' | '_')) &&
+        !result.contains(name) else {
+        fail("Expected unique direct workspace members")
+      }
+      result.push(name)
+    }
+  }
+  guard !result.is_empty() else { fail("No workspace libraries were found") }
+  result
+}
+
+///|
+/// Maps a library to the benchmark package paths that exercise its public API.
+fn benchmark_paths(name : String) -> String {
+  match name {
+    "crc32" => "."
+    "url" => "url/own url/tonyfettes url/moonbitstack url/connect0459"
+    _ => name
+  }
+}
+
+///|
+/// Selects only libraries whose own files changed, or all on a workspace edit.
+fn affected(
+  libraries : ArrayView[String],
+  paths : ArrayView[String],
+) -> Array[String] {
+  let selected : Map[String, Unit] = Map([])
+  for raw in paths {
+    let path = raw.replace_all(old="\\", new="/")
+    if path == "moon.work" {
+      for name in libraries {
+        selected[name] = ()
+      }
+    } else {
+      for name in libraries {
+        if path.has_prefix(name + "/") {
+          selected[name] = ()
+        }
+      }
+    }
+  }
+  libraries.filter(name => selected.contains(name))
+}
+
+///|
+/// Identifies shared automation or workflow inputs that need repository checks.
+fn shared_changed(paths : ArrayView[String]) -> Bool {
+  let mut shared = false
+  for raw in paths {
+    let path = raw.replace_all(old="\\", new="/")
+    if path == "moon.work" ||
+      path.has_prefix("scripts/") ||
+      path.has_prefix("benchmarks/") ||
+      path.has_prefix(".github/") {
+      shared = true
+    }
+  }
+  shared
+}
+
+///|
+/// Expands selected libraries into independent operating-system jobs.
+fn matrix(libraries : ArrayView[String]) -> Json {
+  let jobs : Array[Json] = []
+  for name in libraries {
+    let bench_paths = benchmark_paths(name)
+    for
+      (os, flag) in [
+        ("ubuntu-latest", "linux"),
+        ("macos-15", "macos"),
+        ("windows-latest", "windows"),
+      ] {
+      jobs.push({
+        "module": name,
+        "os": os,
+        "flag": flag,
+        "bench_paths": bench_paths,
+      })
+    }
+  }
+  { "include": Json(jobs) }
+}
+
+///|
+/// Checks path routing, workspace edits, documentation exclusions, and matrix isolation.
+fn self_test() -> Unit raise {
+  let libraries = ["crc32", "url", "pinyin", "string"]
+  assert_eq(affected(libraries, ["pinyin/pinyin.mbt"]), ["pinyin"])
+  assert_eq(affected(libraries, ["pinyin/README.md"]), ["pinyin"])
+  assert_eq(affected(libraries, ["benchmarks/pinyin/moon.pkg"]), [])
+  assert_eq(affected(libraries, ["scripts/benchmark.mbtx"]), [])
+  assert_eq(affected(libraries, ["README.md"]), [])
+  assert_eq(affected(libraries, ["url/moon.mod", "pinyin\\moon.pkg"]), [
+    "url", "pinyin",
+  ])
+  assert_eq(affected(libraries, ["moon.work"]), libraries)
+  assert_true(shared_changed(["scripts/ci_matrix.mbtx"]))
+  assert_true(shared_changed(["benchmarks/moon.work"]))
+  assert_true(shared_changed(["moon.work"]))
+  assert_true(shared_changed([".github/workflows/ci.yml"]))
+  assert_false(shared_changed(["pinyin/pinyin.mbt", "README.md"]))
+  assert_eq(benchmark_paths("crc32"), ".")
+  assert_eq(
+    benchmark_paths("url"),
+    "url/own url/tonyfettes url/moonbitstack url/connect0459",
+  )
+  assert_eq(benchmark_paths("pinyin"), "pinyin")
+  guard matrix(["pinyin"]) is { "include": Array(jobs), .. } else {
+    fail("Missing matrix")
+  }
+  assert_eq(jobs.length(), 3)
+  assert_eq(
+    jobs[0],
+    (
+      {
+        "module": "pinyin",
+        "os": "ubuntu-latest",
+        "flag": "linux",
+        "bench_paths": "pinyin",
+      } : Json),
+  )
+  println("CI matrix self-test passed")
+}
+
+///|
+/// Emits a manual or changed-package matrix as GitHub step outputs and JSON.
+async fn main {
+  let args = @env.args()
+  if args.length() == 2 && args[1] == "--self-test" {
+    self_test()
+    return
+  }
+  let libraries = workspace_libraries()
+  let event = @env.get_env_var("CI_EVENT").unwrap_or("push")
+  let (selected, shared) = if event == "workflow_dispatch" {
+    (libraries, true)
+  } else {
+    let base = @env.get_env_var("CI_BASE").unwrap_or("")
+    let first_push = base == "" || base.all(char => char == '0')
+    if first_push {
+      (libraries, true)
+    } else {
+      let output = @shell.Cmd("git", [
+        "diff", "--name-only", "--no-renames", base, "HEAD", "--",
+      ]).output(max_output_bytes=2097152)
+      guard output.exit_code() == 0 else { fail(output.stderr()) }
+      let paths = output
+        .stdout()
+        .split("\n")
+        .map(line => line.to_owned())
+        .to_array()
+      (affected(libraries, paths), shared_changed(paths))
+    }
+  }
+  let value = matrix(selected).stringify()
+  let output_file = @env.get_env_var("GITHUB_OUTPUT").unwrap_or("")
+  if output_file != "" {
+    let previous = @fs.read_text(output_file) catch { _ => "" }
+    @fs.write_text(
+      output_file,
+      previous +
+      "matrix=" +
+      value +
+      "\nhas_modules=" +
+      (!selected.is_empty()).to_string() +
+      "\nshared=" +
+      shared.to_string() +
+      "\n",
+    )
+  }
+  println(value)
+}
