@@ -1,0 +1,9 @@
+import {
+  "justjavac/pinyin" @mine,
+  "walkzzz/pinyin/convert" @walkzzz,
+  "wjhfather/pinyin-toolkit" @toolkit,
+  "moonbitlang/core/bench",
+  "moonbitlang/core/env",
+} for "wbtest"
+
+supported_targets = "native + wasm + wasm-gc + js"

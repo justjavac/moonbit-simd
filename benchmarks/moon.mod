@@ -8,7 +8,7 @@ repository = "https://github.com/justjavac/moonbit-simd"
 
 license = "MIT"
 
-description = "Development-only CRC32, WHATWG URL, UTF-8, Base64, decimal integer, extrema, UUID, Ryu, byte-search, and word-count benchmarks"
+description = "Development-only CRC32, WHATWG URL, UTF-8, Base64, decimal integer, extrema, UUID, Ryu, byte-search, word-count, and pinyin benchmarks"
 
 preferred_target = "native"
 
@@ -38,6 +38,9 @@ import {
   "justjavac/wc@0.1.1",
   "justjavac/bytecount@0.1.1",
   "justjavac/string@0.1.4",
+  "justjavac/pinyin@0.1.0",
+  "walkzzz/pinyin@0.8.2",
+  "wjhfather/pinyin-toolkit@0.1.0",
   "bobzhang/uuidm@0.2.0",
   "f4ah6o/uuidm@0.2.1",
   "moonbitstack/moonuuid@0.2.1",

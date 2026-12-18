@@ -266,6 +266,20 @@ fn validate_backend(value : Json, package_dir : String) -> Unit raise {
       fail("Missing StringZilla release command or UTC timestamps")
     }
   }
+  if package_dir == "pinyin" {
+    validate_pinyin_inventory(summaries)
+    let started = text(value, "started_at_utc")
+    let finished = text(value, "finished_at_utc")
+    guard text(value, "command") ==
+      "moon -C benchmarks bench --target \{backend} --release --no-parallelize -p justjavac/benchmarks/pinyin" &&
+      started.length() == 20 &&
+      finished.length() == 20 &&
+      started.has_suffix("Z") &&
+      finished.has_suffix("Z") &&
+      started <= finished else {
+      fail("Missing pinyin release command or UTC timestamps")
+    }
+  }
   if package_dir == "bytecount" {
     validate_bytecount_inventory(summaries)
     let started = text(value, "started_at_utc")
@@ -286,7 +300,7 @@ fn validate_backend(value : Json, package_dir : String) -> Unit raise {
     let _ = case_parts(summary)
     guard !names.contains(name) else { fail("Duplicate benchmark: \{name}") }
     names[name] = ()
-    if ["atoi", "wc", "bytecount", "string"].contains(package_dir) {
+    if ["atoi", "wc", "bytecount", "string", "pinyin"].contains(package_dir) {
       validate_distribution(summary)
     }
     if package_dir == "argminmax" {
@@ -803,6 +817,21 @@ fn validate_snapshot(records : Array[Json], package_dir : String) -> Unit raise 
         fail("Mixed StringZilla manifests, toolchains, or measurement order")
       }
     }
+    if package_dir == "pinyin" {
+      validate_pinyin_record(record)
+      guard @string.parse_int(text(record, "run_attempt")) > 0 &&
+        field(record, "working_tree_dirty") == Json(false) &&
+        field(record, "workload_metadata") == field(first, "workload_metadata") &&
+        toolchain_versions(text(record, "toolchain")) ==
+        toolchain_versions(text(first, "toolchain")) &&
+        text(record, "node") == text(first, "node") &&
+        text(record, "module_manifest").replace_all(old="\r\n", new="\n") ==
+        text(first, "module_manifest").replace_all(old="\r\n", new="\n") &&
+        text(record, "comparison_manifest").replace_all(old="\r\n", new="\n") ==
+        text(first, "comparison_manifest").replace_all(old="\r\n", new="\n") else {
+        fail("Mixed pinyin manifests, toolchains, or measurement order")
+      }
+    }
     if package_dir == "wc" {
       validate_wc_record(record)
       let attempt = @string.parse_int(text(record, "run_attempt"))
@@ -1143,6 +1172,9 @@ fn report(package_dir : String, records : Array[Json]) -> String raise {
   }
   if package_dir == "string" {
     return string_report(records)
+  }
+  if package_dir == "pinyin" {
+    return pinyin_report(records)
   }
   if package_dir == "wc" {
     return wc_report(records)
@@ -3641,6 +3673,207 @@ fn string_report_self_test() -> Unit raise {
 }
 
 ///|
+/// Lists every pinyin workload with its UTF-16 input size.
+fn pinyin_workloads() -> Array[(String, Int32)] {
+  [
+    ("prose", 50000),
+    ("phrase", 191171),
+    ("single", 62096),
+    ("mixed", 30000),
+    ("readings", 44440),
+    ("scale-1000", 1000),
+    ("scale-2000", 2000),
+    ("scale-4000", 4000),
+    ("scale-8000", 8000),
+  ]
+}
+
+///|
+/// Rejects missing, duplicated, or relabeled pinyin benchmark cases.
+fn validate_pinyin_inventory(summaries : Array[Json]) -> Unit raise {
+  let expected : Map[String, Int32] = Map([])
+  for (workload, chars) in pinyin_workloads() {
+    for implementation in ["justjavac", "walkzzz", "toolkit"] {
+      expected["\{workload}:\{implementation}:\{chars}:0"] = chars
+    }
+  }
+  guard summaries.length() == expected.length() && expected.length() == 27 else {
+    fail("Expected all 27 pinyin measurements")
+  }
+  for summary in summaries {
+    let name = text(summary, "name")
+    guard expected.get(name) is Some(chars) &&
+      number(summary, "input_chars") == chars.to_double() &&
+      number(summary, "offset") == 0.0 else {
+      fail("Unexpected, duplicate, or changed pinyin workload: " + name)
+    }
+    let _ = expected.remove(name)
+  }
+  guard expected.is_empty() else { fail("Incomplete pinyin inventory") }
+}
+
+///|
+/// Verifies the two pinned pinyin reference libraries and workload metadata.
+fn validate_pinyin_record(record : Json) -> Unit raise {
+  guard array(record, "comparison_dependencies")
+    is [
+      {
+        "label": "walkzzz",
+        "package": "walkzzz/pinyin",
+        "version": "0.8.2",
+        "license": "MIT",
+        "api": "PinyinHelper::convert_to_pinyin_string(text, \" \")",
+        ..
+      },
+      {
+        "label": "toolkit",
+        "package": "wjhfather/pinyin-toolkit",
+        "version": "0.1.0",
+        "license": "Apache-2.0",
+        "api": "convert_text(text, empty Lexicon, default options).rendered()",
+        ..
+      },
+    ] &&
+    field(record, "ported_upstream") == Json::null() else {
+    fail("Unexpected pinyin comparison metadata")
+  }
+  let metadata = field(record, "workload_metadata")
+  guard number(metadata, "cases_per_backend") == 27 &&
+    text(metadata, "offset_unit") == "utf16_code_unit" &&
+    ["forward", "reversed"].contains(text(metadata, "measurement_order")) &&
+    text(field(record, "cpu"), "architecture") != "" &&
+    text(field(record, "cpu"), "model") != "" &&
+    text(record, "toolchain") != "" else {
+    fail("Missing pinyin workload or runner metadata")
+  }
+}
+
+///|
+/// Formats one conversion case as nanoseconds per input character.
+fn pinyin_cell(summary : Json, chars : Int32, fastest : Double) -> String raise {
+  let mean = number(summary, "mean")
+  let value = mean * 1000 / chars.to_double()
+  let variability = if number(summary, "std_dev_pct") >= 5 { "*" } else { "" }
+  let formatted = decimal(value) + variability
+  if mean == fastest {
+    "**" + formatted + "**"
+  } else {
+    formatted
+  }
+}
+
+///|
+/// Renders one pinyin workload for all twelve runner/backend environments.
+fn pinyin_table(
+  builder : StringBuilder,
+  records : Array[Json],
+  title : String,
+  workload : String,
+  chars : Int32,
+) -> Unit raise {
+  builder.write_string("## \{title}\n\n")
+  builder.write_string(
+    "| OS / backend | justjavac | walkzzz | toolkit | vs walkzzz | vs toolkit |\n| --- | ---: | ---: | ---: | ---: | ---: |\n",
+  )
+  for record in records {
+    let os = text(record, "os")
+    for backend in array(record, "backends") {
+      let target = text(backend, "backend")
+      let cases = index(backend)
+      let suffix = ":\{chars}:0"
+      let ours = cases[workload + ":justjavac" + suffix]
+      let walkzzz = cases[workload + ":walkzzz" + suffix]
+      let toolkit = cases[workload + ":toolkit" + suffix]
+      let fastest = number(ours, "mean")
+        .min(number(walkzzz, "mean"))
+        .min(number(toolkit, "mean"))
+      builder.write_string(
+        "| \{os} / \{target} | \{pinyin_cell(ours, chars, fastest)} | \{pinyin_cell(walkzzz, chars, fastest)} | \{pinyin_cell(toolkit, chars, fastest)} | \{speedup(walkzzz, ours)} | \{speedup(toolkit, ours)} |\n",
+      )
+    }
+  }
+  builder.write_string("\n")
+}
+
+///|
+/// Renders pinyin throughput comparisons backed by the complete JSON snapshot.
+fn pinyin_report(records : Array[Json]) -> String raise {
+  let first = records[0]
+  let builder = StringBuilder()
+  builder.write_string("# Pinyin conversion performance\n\n")
+  let revision = text(first, "source_commit")
+  let repository = text(first, "repository")
+  builder.write_string(
+    "Attempt \{text(first, "run_attempt")} of [CI run \{text(first, "run_id")}](\{text(first, "run_url")}) measured [\{revision[:7]}](https://github.com/\{repository}/commit/\{revision}).\n\n",
+  )
+  builder.write_string(
+    "Three systems, four backends, and 27 cases per backend. [Full data](BENCHMARK-DATA.json) retains all 324 measurements.\n\n",
+  )
+  builder.write_string(
+    "Conversion workloads run over 100-character chunks and include per-call overhead. The readings workload calls each library's all-readings API for every pinyin-data code point. Scaling converts one contiguous prose prefix per call. Every cell is nanoseconds per input character (mean latency divided by characters); lower is better. **Bold** marks the fastest mean in a row, and `*` marks CV >= 5% in either timing.\n\n",
+  )
+  pinyin_table(
+    builder, records, "Chunked prose conversion (ns per character)", "prose", 50000,
+  )
+  pinyin_table(
+    builder, records, "Dictionary phrase corpus (ns per character)", "phrase", 191171,
+  )
+  pinyin_table(
+    builder, records, "All pinyin-data characters, chunked (ns per character)", "single",
+    62096,
+  )
+  pinyin_table(
+    builder, records, "Mixed Han, ASCII, digits, and punctuation (ns per character)",
+    "mixed", 30000,
+  )
+  pinyin_table(
+    builder, records, "All readings of every character (ns per character)", "readings",
+    44440,
+  )
+  pinyin_table(
+    builder, records, "Single call, 1,000 characters (ns per character)", "scale-1000",
+    1000,
+  )
+  pinyin_table(
+    builder, records, "Single call, 8,000 characters (ns per character)", "scale-8000",
+    8000,
+  )
+  builder.write_string("## Runners\n\n")
+  for record in records {
+    let cpu = field(record, "cpu")
+    builder.write_string(
+      "- \{text(record, "os")} · \{cell(text(cpu, "model"))} (\{cell(text(cpu, "architecture"))})\n",
+    )
+  }
+  builder.write_string(
+    "\n```text\n\{toolchain_versions(text(first, "toolchain"))}\n```\n",
+  )
+  builder.to_string()
+}
+
+///|
+/// Exercises pinyin metadata validation and rejection of duplicate cases.
+fn pinyin_report_self_test() -> Unit raise {
+  let cases : Array[Json] = []
+  for (workload, chars) in pinyin_workloads() {
+    for implementation in ["justjavac", "walkzzz", "toolkit"] {
+      cases.push({
+        "name": "\{workload}:\{implementation}:\{chars}:0",
+        "input_chars": chars,
+        "offset": 0,
+      })
+    }
+  }
+  validate_pinyin_inventory(cases)
+  must_reject(() => validate_pinyin_inventory(cases[:26].to_owned()))
+  let substitutions = cases.copy()
+  substitutions[0] = changed(cases[0], "input_chars", 0)
+  must_reject(() => validate_pinyin_inventory(substitutions))
+  substitutions[0] = cases[1]
+  must_reject(() => validate_pinyin_inventory(substitutions))
+}
+
+///|
 /// Writes one uppercase BENCHMARK.md and its complete JSON snapshot per module.
 async fn main {
   let arguments = @env.args()
@@ -3650,6 +3883,7 @@ async fn main {
     memchr_report(["--self-test"])
     bytecount_report_self_test()
     string_report_self_test()
+    pinyin_report_self_test()
     println("Benchmark report self-test passed")
     return
   }

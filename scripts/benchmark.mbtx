@@ -907,6 +907,73 @@ fn string_inventory_self_test() -> Unit raise {
 }
 
 ///|
+/// Defines every pinyin workload, implementation, and UTF-16 input size.
+fn pinyin_inventory() -> Map[String, Json] {
+  let cases : Map[String, Json] = Map([])
+  for
+    (workload, chars) in [
+      ("prose", 50000),
+      ("phrase", 191171),
+      ("single", 62096),
+      ("mixed", 30000),
+      ("readings", 44440),
+      ("scale-1000", 1000),
+      ("scale-2000", 2000),
+      ("scale-4000", 4000),
+      ("scale-8000", 8000),
+    ] {
+    for implementation in ["justjavac", "walkzzz", "toolkit"] {
+      cases["\{workload}:\{implementation}:\{chars}:0"] = {
+        "input_chars": chars,
+        "offset": 0,
+      }
+    }
+  }
+  cases
+}
+
+///|
+/// Rejects missing, duplicate, or changed pinyin cases before attaching metadata.
+fn annotate_pinyin(records : Array[Json]) -> Unit raise {
+  let expected = pinyin_inventory()
+  guard records.length() == expected.length() && expected.length() == 27 else {
+    fail("Expected the complete 27-case pinyin inventory")
+  }
+  for record in records {
+    guard record is Object(fields) &&
+      fields.get("name") is Some(String(name)) &&
+      expected.get(name) is Some(Object(metadata)) else {
+      fail("Unexpected or duplicate pinyin benchmark")
+    }
+    expected.remove(name)
+    for (key, value) in metadata {
+      guard fields.get(key) is None || fields.get(key) == Some(value) else {
+        fail("Changed pinyin metadata: " + name + "/" + key)
+      }
+      fields[key] = value
+    }
+  }
+  guard expected.is_empty() else { fail("Incomplete pinyin case inventory") }
+}
+
+///|
+/// Checks the collector's rejection of missing and substituted pinyin workloads.
+fn pinyin_inventory_self_test() -> Unit raise {
+  let cases : Array[Json] = []
+  for (name, _) in pinyin_inventory() {
+    cases.push({ "name": name })
+  }
+  assert_eq(cases.length(), 27)
+  annotate_pinyin(cases)
+  wc_must_reject(() => annotate_pinyin(cases[:26].to_owned()))
+  let changed = cases.copy()
+  changed[0] = { "name": "prose:justjavac:49999:0" }
+  wc_must_reject(() => annotate_pinyin(changed))
+  changed[0] = cases[1]
+  wc_must_reject(() => annotate_pinyin(changed))
+}
+
+///|
 /// Runs each backend sequentially and writes reproducible result and log artifacts.
 async fn main {
   let arguments = @env.args()
@@ -915,6 +982,7 @@ async fn main {
     assert_eq(expected_memchr_names().length(), 370)
     wc_inventory_self_test()
     string_inventory_self_test()
+    pinyin_inventory_self_test()
     assert_eq(bytecount_inventory().length(), 30)
     let bytecount_cases = bytecount_inventory()
       .iter()
@@ -944,7 +1012,7 @@ async fn main {
   let selected_modules = if requested == ["all"] {
     [
       "crc32", "url", "utf8", "base64", "atoi", "argminmax", "uuid", "ryu", "memchr",
-      "wc", "bytecount", "string",
+      "wc", "bytecount", "string", "pinyin",
     ]
   } else {
     requested
@@ -986,6 +1054,10 @@ async fn main {
       (
         package_dir == "string" &&
         environment("STRING_BENCHMARK_REVERSE") == "1"
+      ) ||
+      (
+        package_dir == "pinyin" &&
+        environment("PINYIN_BENCHMARK_REVERSE") == "1"
       )
     let log_directory = "\{directory}/\{os}" +
       (if reversed { "-reversed" } else { "" })
@@ -1031,7 +1103,8 @@ async fn main {
         package_dir == "argminmax" ||
         package_dir == "wc" ||
         package_dir == "string" ||
-        package_dir == "bytecount" {
+        package_dir == "bytecount" ||
+        package_dir == "pinyin" {
         [
           "-C",
           "benchmarks",
@@ -1093,6 +1166,9 @@ async fn main {
       }
       if package_dir == "bytecount" {
         validate_bytecount_inventory(records)
+      }
+      if package_dir == "pinyin" {
+        annotate_pinyin(records)
       }
       if package_dir == "uuid" {
         validate_uuid_inventory(records)
@@ -1201,6 +1277,23 @@ async fn main {
             "version": "bundled with recorded moonc",
             "license": "Apache-2.0",
             "api": "StringView search, equality, split, and replace_all",
+          },
+        ]
+      } else if package_dir == "pinyin" {
+        [
+          {
+            "label": "walkzzz",
+            "package": "walkzzz/pinyin",
+            "version": "0.8.2",
+            "license": "MIT",
+            "api": "PinyinHelper::convert_to_pinyin_string(text, \" \")",
+          },
+          {
+            "label": "toolkit",
+            "package": "wjhfather/pinyin-toolkit",
+            "version": "0.1.0",
+            "license": "Apache-2.0",
+            "api": "convert_text(text, empty Lexicon, default options).rendered()",
           },
         ]
       } else if package_dir == "wc" {
@@ -1501,6 +1594,19 @@ async fn main {
           "offset_unit": "utf16_code_unit",
           "prepared": "Shared immutable StringViews with sentinel backing on partial inputs",
           "timed": "Public calls, iteration, replacement allocation, callback dispatch, and keep barriers",
+          "measurement_order": if reversed {
+            "reversed"
+          } else {
+            "forward"
+          },
+        }
+      } else if package_dir == "pinyin" {
+        {
+          "cases_per_backend": 27,
+          "name_fields": ["workload", "implementation", "input-chars", "offset"],
+          "offset_unit": "utf16_code_unit",
+          "prepared": "Generated Chinese prose, dictionary phrases, every pinyin-data code point, mixed ASCII/Han text, and single-call scaling prefixes; 100-character chunks for conversion workloads",
+          "timed": "Public conversion calls, per-character readings lookups, result length accumulation, callback dispatch, and keep barriers",
           "measurement_order": if reversed {
             "reversed"
           } else {

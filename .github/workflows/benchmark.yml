@@ -21,6 +21,7 @@ on:
           - wc
           - bytecount
           - string
+          - pinyin
   push:
     branches: [main]
     paths:
