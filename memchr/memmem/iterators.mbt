@@ -3,10 +3,10 @@
 /// Assignment shares progress; `copy()` isolates consumption. Inputs and finder
 /// remain immutable. Empty needles enumerate all byte boundaries, not Unicode
 /// character boundaries; exhaustion is permanent.
-pub struct FindIter {
-  priv finder : Finder
-  priv haystack : BytesView
-  priv mut cursor : Int32?
+struct FindIter {
+  finder : Finder
+  haystack : BytesView
+  mut cursor : Int32?
 }
 
 ///|
@@ -58,10 +58,10 @@ pub fn FindIter::copy(self : FindIter) -> FindIter {
 /// A mutable cursor over reverse, non-overlapping substring occurrences.
 /// Assignment aliases progress; `copy()` isolates it. Empty needles include every
 /// byte boundary from the haystack end through zero. Exhaustion is permanent.
-pub struct FindRevIter {
-  priv finder : FinderRev
-  priv haystack : BytesView
-  priv mut cursor : Int32?
+struct FindRevIter {
+  finder : FinderRev
+  haystack : BytesView
+  mut cursor : Int32?
 }
 
 ///|

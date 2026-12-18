@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "justjavac/memchr/memmem"
 
 import {
@@ -17,31 +17,23 @@ pub fn rfind_iter(BytesView, BytesView, simd? : Bool) -> FindRevIter
 // Errors
 
 // Types and methods
-pub struct FindIter {
-  // private fields
-}
+type FindIter
 pub fn FindIter::copy(Self) -> Self
 pub fn FindIter::iter(Self) -> Iter[Int32]
 pub fn FindIter::next(Self) -> Int32?
 
-pub struct FindRevIter {
-  // private fields
-}
+type FindRevIter
 pub fn FindRevIter::copy(Self) -> Self
 pub fn FindRevIter::iter(Self) -> Iter[Int32]
 pub fn FindRevIter::next(Self) -> Int32?
 
-pub struct Finder {
-  // private fields
-}
+type Finder
 pub fn Finder::find(Self, BytesView) -> Int32?
 pub fn Finder::find_iter(Self, BytesView) -> FindIter
 pub fn Finder::needle(Self) -> BytesView
 pub fn Finder::new(BytesView, simd? : Bool, prefilter? : Prefilter) -> Self
 
-pub struct FinderRev {
-  // private fields
-}
+type FinderRev
 pub fn FinderRev::needle(Self) -> BytesView
 pub fn FinderRev::new(BytesView, simd? : Bool) -> Self
 pub fn FinderRev::rfind(Self, BytesView) -> Int32?

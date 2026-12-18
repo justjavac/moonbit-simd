@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "justjavac/uuid"
 
 import {
@@ -39,9 +39,7 @@ pub(all) enum AsciiCase {
 }
 
 #derive(Compare, Eq, Hash, @debug.Debug)
-pub struct Uuid {
-  // private fields
-}
+type Uuid
 pub fn Uuid::format_hyphenated(Self, case? : AsciiCase, algorithm? : Algorithm) -> String
 pub fn Uuid::format_simple(Self, case? : AsciiCase, algorithm? : Algorithm) -> String
 pub fn Uuid::from_bytes(BytesView) -> Self raise UuidError

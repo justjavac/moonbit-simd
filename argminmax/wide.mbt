@@ -3,8 +3,8 @@
 /// MoonBit has no built-in `Int8`; construction checks -128 through 127.
 /// Shared assignments are safe and searches never mutate this value.
 #derive(Eq, Debug)
-pub struct Int8 {
-  priv bits : Byte
+struct Int8 {
+  bits : Byte
 }
 
 ///|
@@ -58,9 +58,9 @@ pub impl Compare for Int8 with fn compare(self, other) {
 /// Shared assignments are safe. Searches use exact scalar comparisons on every
 /// backend, including JavaScript, and never convert these values to `Double`.
 #derive(Eq, Debug)
-pub struct UInt128 {
-  priv high_word : UInt64
-  priv low_word : UInt64
+struct UInt128 {
+  high_word : UInt64
+  low_word : UInt64
 }
 
 ///|
@@ -110,9 +110,9 @@ pub impl Compare for UInt128 with fn compare(self, other) {
 /// are safe. Searches use scalar comparisons on every backend and preserve all
 /// 128 bits, including in JavaScript; no floating-point conversion is used.
 #derive(Eq, Debug)
-pub struct Int128 {
-  priv high_word : Int64
-  priv low_word : UInt64
+struct Int128 {
+  high_word : Int64
+  low_word : UInt64
 }
 
 ///|

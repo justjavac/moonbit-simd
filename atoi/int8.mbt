@@ -5,8 +5,8 @@
 /// The representation is private and only range-checked parsing constructs it.
 /// Shared assignments are safe because this type has no mutable state.
 #derive(Debug, Eq)
-pub struct Int8 {
-  priv value : Int32
+struct Int8 {
+  value : Int32
 }
 
 ///|

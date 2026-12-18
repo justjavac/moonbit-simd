@@ -16,11 +16,11 @@ pub(all) enum Prefilter {
 /// Construction is O(m), search is O(n + m), and auxiliary storage is O(1).
 /// Assignments safely share immutable state. Searches never mutate the finder,
 /// needle, or haystack. All offsets count bytes, independently of text encoding.
-pub struct Finder {
-  priv pattern : BytesView
-  priv searcher : Searcher
-  priv simd : Bool
-  priv prefilter : Prefilter
+struct Finder {
+  pattern : BytesView
+  searcher : Searcher
+  simd : Bool
+  prefilter : Prefilter
 }
 
 ///|
@@ -81,10 +81,10 @@ pub fn Finder::find_iter(self : Finder, haystack : BytesView) -> FindIter {
 /// Reverse searches use distinct backward factorization and periodic memory.
 /// Construction is O(m), search O(n + m), and auxiliary storage O(1). Assignments
 /// safely share immutable state; searches never mutate either input.
-pub struct FinderRev {
-  priv pattern : BytesView
-  priv searcher : Searcher
-  priv simd : Bool
+struct FinderRev {
+  pattern : BytesView
+  searcher : Searcher
+  simd : Bool
 }
 
 ///|

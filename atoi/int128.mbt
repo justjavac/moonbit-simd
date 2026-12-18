@@ -5,9 +5,9 @@
 /// Word access and decimal formatting are exact on all four supported backends;
 /// assignments share only immutable state and require no independent copy.
 #derive(Debug, Eq)
-pub struct UInt128 {
-  priv high : UInt64
-  priv low : UInt64
+struct UInt128 {
+  high : UInt64
+  low : UInt64
 }
 
 ///|
@@ -49,8 +49,8 @@ pub fn UInt128::to_string(self : UInt128) -> String {
 /// 170141183460469231731687303715884105727. Assignments are safe snapshots of
 /// immutable state; parsing supports the minimum value without signed overflow.
 #derive(Debug, Eq)
-pub struct Int128 {
-  priv bits : UInt128
+struct Int128 {
+  bits : UInt128
 }
 
 ///|

@@ -2,13 +2,13 @@
 /// A lazy double-ended byte-match cursor retaining an immutable haystack view.
 /// Assignment aliases cursor state; `copy()` gives independent consumption.
 /// Matches are unique even with duplicate needles. Exhaustion is permanent.
-pub struct Matches {
-  priv needles : Needles
-  priv haystack : BytesView
-  priv mut front : Int32
-  priv mut back : Int32
-  priv reverse : Bool
-  priv simd : Bool
+struct Matches {
+  needles : Needles
+  haystack : BytesView
+  mut front : Int32
+  mut back : Int32
+  reverse : Bool
+  simd : Bool
 }
 
 ///|

@@ -23,8 +23,8 @@ fn half_bits(ordinal : UInt16) -> UInt16 {
 /// Searches ignore or propagate NaNs as requested and treat signed zeroes as
 /// equal. Assignment aliases are safe because this value has no mutable state.
 #derive(Debug)
-pub struct Float16 {
-  priv bits : UInt16
+struct Float16 {
+  bits : UInt16
 }
 
 ///|
@@ -106,8 +106,8 @@ pub impl Compare for Float16 with fn compare(self, other) {
 /// searches implement the same NaN and signed-zero semantics as `Float16`.
 /// Shared assignments are safe because there is no mutable state.
 #derive(Debug)
-pub struct BFloat16 {
-  priv bits : UInt16
+struct BFloat16 {
+  bits : UInt16
 }
 
 ///|

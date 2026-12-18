@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "justjavac/atoi"
 
 import {
@@ -30,9 +30,7 @@ pub(all) suberror ParseError {
 
 // Types and methods
 #derive(Eq, @debug.Debug)
-pub struct Int128 {
-  // private fields
-}
+type Int128
 pub fn Int128::from_bits(UInt128) -> Self
 pub fn Int128::is_negative(Self) -> Bool
 pub fn Int128::to_bits(Self) -> UInt128
@@ -41,18 +39,14 @@ pub impl Parse for Int128
 pub impl ParseNeg for Int128
 
 #derive(Eq, @debug.Debug)
-pub struct Int8 {
-  // private fields
-}
+type Int8
 pub fn Int8::to_int(Self) -> Int32
 pub fn Int8::to_string(Self) -> String
 pub impl Parse for Int8
 pub impl ParseNeg for Int8
 
 #derive(Eq, @debug.Debug)
-pub struct UInt128 {
-  // private fields
-}
+type UInt128
 pub fn UInt128::from_words(high~ : UInt64, low~ : UInt64) -> Self
 pub fn UInt128::to_string(Self) -> String
 pub fn UInt128::to_words(Self) -> (UInt64, UInt64)

@@ -48,9 +48,9 @@ pub(all) suberror UuidError {
 /// no mutable buffers or input views. Returned text and bytes are independent
 /// immutable values on every backend.
 #derive(Eq, Compare, Hash, Debug)
-pub struct Uuid {
-  priv high : UInt64
-  priv low : UInt64
+struct Uuid {
+  high : UInt64
+  low : UInt64
 }
 
 ///|
