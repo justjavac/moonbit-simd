@@ -338,6 +338,12 @@ fn validate_local(record : Json, fragment~ : Bool = false) -> Unit raise {
 }
 
 ///|
+/// Accepts decimal GitHub run identifiers that exceed the 32-bit Int range.
+fn valid_run_id(run : String) -> Bool {
+  run != "" && run != "0" && run.all(char => char is ('0'..<='9'))
+}
+
+///|
 /// Rejects partial/mixed CI data, including manifests, dependencies, run attempts, and OSes.
 fn validate_snapshot(records : Array[Json]) -> Unit raise {
   guard records.length() == 3 else {
@@ -346,9 +352,7 @@ fn validate_snapshot(records : Array[Json]) -> Unit raise {
   let first = records[0]
   let run = text(first, "run_id")
   let attempt = text(first, "run_attempt")
-  guard run != "" &&
-    @string.parse_int(run) > 0 &&
-    @string.parse_int(attempt) > 0 else {
+  guard valid_run_id(run) && @string.parse_int(attempt) > 0 else {
     fail("Missing CI run or attempt")
   }
   let seen : Map[String, Unit] = Map([])
@@ -793,6 +797,10 @@ fn snapshot_fixture() -> Array[Json] raise {
 ///|
 /// Protects rejection rules with deliberate corruption of synthetic snapshots.
 fn self_test() -> Unit raise {
+  assert_true(valid_run_id("50297038599"))
+  assert_false(valid_run_id(""))
+  assert_false(valid_run_id("0"))
+  assert_false(valid_run_id("12a"))
   assert_eq(expected_names().length(), 370)
   let snapshots = snapshot_fixture()
   validate_snapshot(snapshots)
