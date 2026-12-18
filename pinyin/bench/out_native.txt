@@ -1,0 +1,31 @@
+corpus_sizes|prose=50000|phrase=191171|single=62096|mixed=30000
+sample_mine|chóng qìng yín háng háng zhǎng shuō：yīn yuè hěn hǎo tīng。
+sample_walkzzz|chóng qìng yín háng xíng háng cháng zhǎng shuō shuì yuè ： yīn yuè hěn hǎo hào tīng 。
+sample_toolkit|zhòng qìng yín xíng xíng zhǎng shuō：yīn lè hěn hǎo tīng。
+CHUNKS|prose|justjavac/pinyin|chars=50000|iters=3|us=2340.2000000000003|ns_per_char=15.601333333333336|mchars_per_s=64.0970857191693|checksum=1608300
+CHUNKS|prose|walkzzz/pinyin|chars=50000|iters=3|us=254474.8|ns_per_char=1696.4986666666666|mchars_per_s=0.5894493285779182|checksum=2226770
+CHUNKS|prose|wjhfather/pinyin-toolkit|chars=50000|iters=3|us=411579|ns_per_char=2743.86|mchars_per_s=0.3644500812723681|checksum=1606940
+CHUNKS|phrase|justjavac/pinyin|chars=191171|iters=2|us=10172.199999999999|ns_per_char=26.604976696256227|mchars_per_s=37.58695267493758|checksum=4110204
+CHUNKS|phrase|walkzzz/pinyin|chars=191171|iters=2|us=2256744.9000000004|ns_per_char=5902.424792463294|mchars_per_s=0.16942189611240505|checksum=6734847
+CHUNKS|phrase|wjhfather/pinyin-toolkit|chars=191171|iters=2|us=5864877.100000001|ns_per_char=15339.348279812317|mchars_per_s=0.06519181791550244|checksum=4106501
+CHUNKS|single|justjavac/pinyin|chars=62096|iters=3|us=25773.2|ns_per_char=138.35136992184144|mchars_per_s=7.227973243524281|checksum=1802970
+CHUNKS|single|walkzzz/pinyin|chars=62096|iters=3|us=1189686|ns_per_char=6386.272867817573|mchars_per_s=0.1565858554273985|checksum=1413670
+CHUNKS|single|wjhfather/pinyin-toolkit|chars=62096|iters=3|us=2763021.8000000003|ns_per_char=14831.990251653357|mchars_per_s=0.06742183503582924|checksum=1800030
+CHUNKS|mixed|justjavac/pinyin|chars=30000|iters=3|us=4510.700000000001|ns_per_char=50.1188888888889|mchars_per_s=19.95255725275456|checksum=819000
+CHUNKS|mixed|walkzzz/pinyin|chars=30000|iters=3|us=546116.3|ns_per_char=6067.958888888889|mchars_per_s=0.1648000618183343|checksum=1129000
+CHUNKS|mixed|wjhfather/pinyin-toolkit|chars=30000|iters=3|us=1114955.3|ns_per_char=12388.392222222223|mchars_per_s=0.08072072485775887|checksum=799000
+CHAR|all_readings|justjavac/pinyin|chars=44440|iters=5|us=151074.3|ns_per_char=679.9023402340234|mchars_per_s=1.4707994675467635|checksum=895904
+CHAR|all_readings|walkzzz/pinyin|chars=44440|iters=5|us=537882.1|ns_per_char=2420.7115211521154|mchars_per_s=0.41310168157668753|checksum=392192
+CHAR|all_readings|wjhfather/pinyin-toolkit|chars=44440|iters=5|us=991736.7999999999|ns_per_char=4463.261926192618|mchars_per_s=0.2240513813745744|checksum=885248
+SCALE|len=1000|justjavac/pinyin|chars=1000|iters=8|us=570.9000000000001|ns_per_char=71.36250000000001|mchars_per_s=14.0129619898406|checksum=80800
+SCALE|len=1000|walkzzz/pinyin|chars=1000|iters=8|us=114085.59999999999|ns_per_char=14260.699999999999|mchars_per_s=0.07012278499652892|checksum=112050
+SCALE|len=1000|wjhfather/pinyin-toolkit|chars=1000|iters=8|us=106806.5|ns_per_char=13350.8125|mchars_per_s=0.07490180841053681|checksum=80725
+SCALE|len=2000|justjavac/pinyin|chars=2000|iters=4|us=592.8|ns_per_char=74.1|mchars_per_s=13.495276653171391|checksum=83967
+SCALE|len=2000|walkzzz/pinyin|chars=2000|iters=4|us=151187.9|ns_per_char=18898.4875|mchars_per_s=0.052914287452898015|checksum=116675
+SCALE|len=2000|wjhfather/pinyin-toolkit|chars=2000|iters=4|us=102351.2|ns_per_char=12793.9|mchars_per_s=0.07816224919688289|checksum=83902
+SCALE|len=4000|justjavac/pinyin|chars=4000|iters=2|us=604.1|ns_per_char=75.5125|mchars_per_s=13.242840589306406|checksum=90496
+SCALE|len=4000|walkzzz/pinyin|chars=4000|iters=2|us=245850.19999999998|ns_per_char=30731.274999999998|mchars_per_s=0.032540140296814894|checksum=125643
+SCALE|len=4000|wjhfather/pinyin-toolkit|chars=4000|iters=2|us=130305.8|ns_per_char=16288.225|mchars_per_s=0.06139404385683523|checksum=90419
+SCALE|len=8000|justjavac/pinyin|chars=8000|iters=1|us=519.2|ns_per_char=64.9|mchars_per_s=15.408320493066254|checksum=103268
+SCALE|len=8000|walkzzz/pinyin|chars=8000|iters=1|us=457591.9|ns_per_char=57198.9875|mchars_per_s=0.01748282694689307|checksum=142824
+SCALE|len=8000|wjhfather/pinyin-toolkit|chars=8000|iters=1|us=140338|ns_per_char=17542.25|mchars_per_s=0.05700523022987359|checksum=103180

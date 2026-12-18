@@ -1,0 +1,8 @@
+import {
+  "moonbitlang/core/bench",
+  "justjavac/pinyin" @mine,
+  "walkzzz/pinyin/convert" @walkzzz,
+  "wjhfather/pinyin-toolkit" @toolkit,
+}
+
+pkgtype(kind: "executable")

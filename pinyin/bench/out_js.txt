@@ -1,0 +1,31 @@
+corpus_sizes|prose=50000|phrase=191171|single=62096|mixed=30000
+sample_mine|chóng qìng yín háng háng zhǎng shuō：yīn yuè hěn hǎo tīng。
+sample_walkzzz|chóng qìng yín háng xíng háng cháng zhǎng shuō shuì yuè ： yīn yuè hěn hǎo hào tīng 。
+sample_toolkit|zhòng qìng yín xíng xíng zhǎng shuō：yīn lè hěn hǎo tīng。
+CHUNKS|prose|justjavac/pinyin|chars=50000|iters=3|us=5672.600000000017|ns_per_char=37.817333333333444|mchars_per_s=26.442900962521517|checksum=1608300
+CHUNKS|prose|walkzzz/pinyin|chars=50000|iters=3|us=195740.29999999993|ns_per_char=1304.935333333333|mchars_per_s=0.7663214984344054|checksum=2226770
+CHUNKS|prose|wjhfather/pinyin-toolkit|chars=50000|iters=3|us=69853.10000000003|ns_per_char=465.6873333333335|mchars_per_s=2.1473635386260583|checksum=1606940
+CHUNKS|phrase|justjavac/pinyin|chars=191171|iters=2|us=11766.900000000078|ns_per_char=30.775849893551005|mchars_per_s=32.493010053624786|checksum=4110204
+CHUNKS|phrase|walkzzz/pinyin|chars=191171|iters=2|us=504955.6|ns_per_char=1320.6908997703626|mchars_per_s=0.7571794431035125|checksum=6734847
+CHUNKS|phrase|wjhfather/pinyin-toolkit|chars=191171|iters=2|us=612675.8999999997|ns_per_char=1602.4289771984236|mchars_per_s=0.6240526190111284|checksum=4106501
+CHUNKS|single|justjavac/pinyin|chars=62096|iters=3|us=19737.39999999998|ns_per_char=105.95100060121952|mchars_per_s=9.438325210007406|checksum=1802970
+CHUNKS|single|walkzzz/pinyin|chars=62096|iters=3|us=630157.8999999992|ns_per_char=3382.707957571068|mchars_per_s=0.2956211451129951|checksum=1413670
+CHUNKS|single|wjhfather/pinyin-toolkit|chars=62096|iters=3|us=234899.40000000026|ns_per_char=1260.9475650605527|mchars_per_s=0.7930543883892415|checksum=1800030
+CHUNKS|mixed|justjavac/pinyin|chars=30000|iters=3|us=8362.900000000081|ns_per_char=92.92111111111203|mchars_per_s=10.761817073024803|checksum=819000
+CHUNKS|mixed|walkzzz/pinyin|chars=30000|iters=3|us=414696.0999999992|ns_per_char=4607.734444444436|mchars_per_s=0.21702639595597878|checksum=1129000
+CHUNKS|mixed|wjhfather/pinyin-toolkit|chars=30000|iters=3|us=98683.69999999959|ns_per_char=1096.485555555551|mchars_per_s=0.9120047181044121|checksum=799000
+CHAR|all_readings|justjavac/pinyin|chars=44440|iters=5|us=41877.700000000914|ns_per_char=188.4684968496891|mchars_per_s=5.305926543243663|checksum=895904
+CHAR|all_readings|walkzzz/pinyin|chars=44440|iters=5|us=83908.60000000066|ns_per_char=377.62646264626756|mchars_per_s=2.6481195014575176|checksum=392192
+CHAR|all_readings|wjhfather/pinyin-toolkit|chars=44440|iters=5|us=137864.9000000005|ns_per_char=620.4540954095431|mchars_per_s=1.611722780780309|checksum=885248
+SCALE|len=1000|justjavac/pinyin|chars=1000|iters=8|us=1180.0999999995838|ns_per_char=147.51249999994795|mchars_per_s=6.779086518094078|checksum=80800
+SCALE|len=1000|walkzzz/pinyin|chars=1000|iters=8|us=216279.40000000125|ns_per_char=27034.925000000156|mchars_per_s=0.036989190833708406|checksum=112050
+SCALE|len=1000|wjhfather/pinyin-toolkit|chars=1000|iters=8|us=5574.099999999817|ns_per_char=696.7624999999771|mchars_per_s=1.4352092714519409|checksum=80725
+SCALE|len=2000|justjavac/pinyin|chars=2000|iters=4|us=434.1999999996915|ns_per_char=54.27499999996144|mchars_per_s=18.42468908338481|checksum=83967
+SCALE|len=2000|walkzzz/pinyin|chars=2000|iters=4|us=241275.49999999974|ns_per_char=30159.437499999967|mchars_per_s=0.033157117071563456|checksum=116675
+SCALE|len=2000|wjhfather/pinyin-toolkit|chars=2000|iters=4|us=6565.599999999904|ns_per_char=820.699999999988|mchars_per_s=1.21847203606679|checksum=83902
+SCALE|len=4000|justjavac/pinyin|chars=4000|iters=2|us=444.4000000003143|ns_per_char=55.55000000003929|mchars_per_s=18.00180018000527|checksum=90496
+SCALE|len=4000|walkzzz/pinyin|chars=4000|iters=2|us=448510.50000000035|ns_per_char=56063.812500000044|mchars_per_s=0.01783681764418|checksum=125643
+SCALE|len=4000|wjhfather/pinyin-toolkit|chars=4000|iters=2|us=5350.300000000061|ns_per_char=668.7875000000076|mchars_per_s=1.495243257387419|checksum=90419
+SCALE|len=8000|justjavac/pinyin|chars=8000|iters=1|us=426.4000000002852|ns_per_char=53.30000000003565|mchars_per_s=18.7617260787867|checksum=103268
+SCALE|len=8000|walkzzz/pinyin|chars=8000|iters=1|us=2047821.5000000019|ns_per_char=255977.68750000023|mchars_per_s=0.003906590491407572|checksum=142824
+SCALE|len=8000|wjhfather/pinyin-toolkit|chars=8000|iters=1|us=21045.700000002398|ns_per_char=2630.7125000002998|mchars_per_s=0.38012515620763804|checksum=103180

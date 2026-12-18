@@ -1,0 +1,31 @@
+corpus_sizes|prose=50000|phrase=191171|single=62096|mixed=30000
+sample_mine|chóng qìng yín háng háng zhǎng shuō：yīn yuè hěn hǎo tīng。
+sample_walkzzz|chóng qìng yín háng xíng háng cháng zhǎng shuō shuì yuè ： yīn yuè hěn hǎo hào tīng 。
+sample_toolkit|zhòng qìng yín xíng xíng zhǎng shuō：yīn lè hěn hǎo tīng。
+CHUNKS|prose|justjavac/pinyin|chars=50000|iters=5|us=3652.7|ns_per_char=14.6108|mchars_per_s=68.44252197004955|checksum=964980
+CHUNKS|prose|walkzzz/pinyin|chars=50000|iters=5|us=392927.1|ns_per_char=1571.7084|mchars_per_s=0.6362503375308041|checksum=1336062
+CHUNKS|prose|wjhfather/pinyin-toolkit|chars=50000|iters=5|us=616217.2000000001|ns_per_char=2464.8688000000006|mchars_per_s=0.4057011066877068|checksum=964164
+CHUNKS|phrase|justjavac/pinyin|chars=191171|iters=3|us=13541.7|ns_per_char=23.611844892792316|mchars_per_s=42.35162498061543|checksum=2348688
+CHUNKS|phrase|walkzzz/pinyin|chars=191171|iters=3|us=820928.8999999999|ns_per_char=1431.4041704372871|mchars_per_s=0.6986147034170682|checksum=3848484
+CHUNKS|phrase|wjhfather/pinyin-toolkit|chars=191171|iters=3|us=5610540.3|ns_per_char=9782.760460530102|mchars_per_s=0.10222063639753198|checksum=2346572
+CHUNKS|single|justjavac/pinyin|chars=62096|iters=5|us=29796.6|ns_per_char=95.96946663231127|mchars_per_s=10.419980803178886|checksum=1081782
+CHUNKS|single|walkzzz/pinyin|chars=62096|iters=5|us=1274037.5|ns_per_char=4103.444666323113|mchars_per_s=0.2436976933567497|checksum=848202
+CHUNKS|single|wjhfather/pinyin-toolkit|chars=62096|iters=5|us=2713346|ns_per_char=8739.19737181139|mchars_per_s=0.11442698424749369|checksum=1080018
+CHUNKS|mixed|justjavac/pinyin|chars=30000|iters=5|us=6669.8|ns_per_char=44.465333333333334|mchars_per_s=22.48942996791508|checksum=491400
+CHUNKS|mixed|walkzzz/pinyin|chars=30000|iters=5|us=663822|ns_per_char=4425.48|mchars_per_s=0.22596418919529632|checksum=677400
+CHUNKS|mixed|wjhfather/pinyin-toolkit|chars=30000|iters=5|us=1340414.3|ns_per_char=8936.095333333333|mchars_per_s=0.11190569960347334|checksum=479400
+CHAR|all_readings|justjavac/pinyin|chars=44440|iters=10|us=228745.6|ns_per_char=514.7290729072907|mchars_per_s=1.942769609557517|checksum=615934
+CHAR|all_readings|walkzzz/pinyin|chars=44440|iters=10|us=680825.6|ns_per_char=1532.010801080108|mchars_per_s=0.6527369123605223|checksum=269632
+CHAR|all_readings|wjhfather/pinyin-toolkit|chars=44440|iters=10|us=1492159.5999999999|ns_per_char=3357.694869486948|mchars_per_s=0.29782336956448896|checksum=608608
+SCALE|len=1000|justjavac/pinyin|chars=1000|iters=8|us=642.4|ns_per_char=80.3|mchars_per_s=12.453300124533001|checksum=29088
+SCALE|len=1000|walkzzz/pinyin|chars=1000|iters=8|us=89792|ns_per_char=11224|mchars_per_s=0.08909479686386315|checksum=40338
+SCALE|len=1000|wjhfather/pinyin-toolkit|chars=1000|iters=8|us=92473.70000000001|ns_per_char=11559.212500000001|mchars_per_s=0.08651108369190375|checksum=29061
+SCALE|len=2000|justjavac/pinyin|chars=2000|iters=4|us=551.9|ns_per_char=68.9875|mchars_per_s=14.495379597753217|checksum=32295
+SCALE|len=2000|walkzzz/pinyin|chars=2000|iters=4|us=135579|ns_per_char=16947.375|mchars_per_s=0.05900618827399524|checksum=44875
+SCALE|len=2000|wjhfather/pinyin-toolkit|chars=2000|iters=4|us=99291.3|ns_per_char=12411.4125|mchars_per_s=0.08057100672465764|checksum=32270
+SCALE|len=4000|justjavac/pinyin|chars=4000|iters=2|us=516.5|ns_per_char=64.5625|mchars_per_s=15.488867376573088|checksum=38784
+SCALE|len=4000|walkzzz/pinyin|chars=4000|iters=2|us=246000.5|ns_per_char=30750.0625|mchars_per_s=0.03252025910516442|checksum=53847
+SCALE|len=4000|wjhfather/pinyin-toolkit|chars=4000|iters=2|us=113144.2|ns_per_char=14143.025|mchars_per_s=0.07070623151694917|checksum=38751
+SCALE|len=8000|justjavac/pinyin|chars=8000|iters=1|us=526.6|ns_per_char=65.825|mchars_per_s=15.19179642992784|checksum=51634
+SCALE|len=8000|walkzzz/pinyin|chars=8000|iters=1|us=397687.30000000005|ns_per_char=49710.912500000006|mchars_per_s=0.020116307460660673|checksum=71412
+SCALE|len=8000|wjhfather/pinyin-toolkit|chars=8000|iters=1|us=155564|ns_per_char=19445.5|mchars_per_s=0.05142577974338536|checksum=51590
