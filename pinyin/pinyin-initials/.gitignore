@@ -1,0 +1,8 @@
+_build
+_coverage
+target/
+.mooncakes/
+.DS_Store
+coverage*.xml
+__pycache__/
+*.pyc

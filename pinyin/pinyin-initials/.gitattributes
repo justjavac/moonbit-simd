@@ -1,0 +1,4 @@
+# Keep LF in the repository and in the working tree: the checked-in generated
+# files must match `python tools/generate.py --check` and `moon fmt --check` on
+# every platform.
+* text=auto eol=lf

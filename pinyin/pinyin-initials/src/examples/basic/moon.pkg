@@ -1,0 +1,5 @@
+import {
+  "justjavac/pinyin_initials",
+}
+
+pkgtype(kind: "executable")
