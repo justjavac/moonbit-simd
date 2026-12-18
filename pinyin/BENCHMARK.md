@@ -1,164 +1,138 @@
-# pinyin benchmark: justjavac/pinyin vs walkzzz/pinyin vs wjhfather/pinyin-toolkit
+# Pinyin conversion performance
 
-## Environment
+Attempt 1 of [CI run 50297038599](https://github.com/justjavac/moonbit-simd/actions/runs/50297038599) measured [bbc7734](https://github.com/justjavac/moonbit-simd/commit/bbc77341a19b2511ad8d97f1985ae9b5593f706e).
 
-- OS: Windows (Git Bash), 13th Gen Intel(R) Core(TM) i7-13650HX, 23.7 GB RAM
-- Node.js: v22.23.4 (JS target)
-- MoonBit: `moon 0.1.20261215 (721347e 2026-12-15)`,
-  `moonc v1.0.0-rc2+5c9cb3262-nightly (2026-12-14)`
-- Packages:
-  - `justjavac/pinyin` 0.1.0 (this repository, local workspace member)
-  - `walkzzz/pinyin` 0.8.2
-  - `wjhfather/pinyin-toolkit` 0.1.0
+Three systems, four backends, and 27 cases per backend. [Full data](BENCHMARK-DATA.json) retains all 324 measurements.
 
-## Method
+Conversion workloads run over 100-character chunks and include per-call overhead. The readings workload calls each library's all-readings API for every pinyin-data code point. Scaling converts one contiguous prose prefix per call. Every cell is nanoseconds per input character (mean latency divided by characters); lower is better. **Bold** marks the fastest mean in a row, and `*` marks CV >= 5% in either timing.
 
-- Both targets are built with `--release`: `moon run --target js --release src`
-  and `moon run --target native --release src`.
-- Timing uses `@bench.monotonic_clock_start` / `monotonic_clock_end`
-  (microseconds). Every case runs one warm-up call, then 3 timed trials; the
-  fastest trial is reported. Output length is accumulated into a checksum so
-  the compiler cannot eliminate the conversion.
-- Text benchmarks convert **100-character chunks** (sentence/paragraph-level
-  calls) and include per-call overhead. Corpora (`gen_corpus.py`):
-  - `prose`: 50,000 UTF-16 code units of classical Chinese prose
-    (岳阳楼记 / 桃花源记 / 陋室铭 / 爱莲说 repeated).
-  - `phrase`: 191,171 code units, all 47,152 dictionary phrases joined by `，`
-    (phrase-disambiguation stress test).
-  - `single`: 62,096 UTF-16 code units covering all 44,440 code points in
-    `pinyin-data` (rare and non-BMP characters included).
-  - `mixed`: 30,000 code units of mixed Han, ASCII words, digits and
-    punctuation.
-- `char_pinyins` benchmark calls the "all readings of a character" API for all
-  44,440 code points:
-  - `justjavac/pinyin`: `char_pinyins(c)`
-  - `walkzzz/pinyin`: `PinyinHelper::convert_to_pinyin_array(c)`
-  - `wjhfather/pinyin-toolkit`: `lookup_readings(c.to_int())` then
-    `ReadingSet::readings()`
-- Library settings are the defaults for each package: tone marks, separator
-  `" "`, built-in phrase disambiguation enabled where available.
-  `wjhfather/pinyin-toolkit` ships **no phrase dictionary** and requires a
-  caller-provided `Lexicon`; the benchmark uses an empty lexicon (the
-  documented default), because building a 47k-entry lexicon through
-  `LexiconBuilder::add` performs a linear duplicate check per insertion and is
-  a separate setup cost.
-- `SCALE` converts one contiguous string of 1,000 / 2,000 / 4,000 / 8,000
-  characters (`prose_text[:len]`) per call, with iterations 8 / 4 / 2 / 1.
+## Chunked prose conversion (ns per character)
 
-Raw results: `out_js.txt`, `out_native.txt`.
+| OS / backend | justjavac | walkzzz | toolkit | vs walkzzz | vs toolkit |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| linux / native | **4.704** | 530.451 | 732.564 | 112.761x | 155.726x |
+| linux / wasm | **6.651** | 1311.575 | 2517.517 | 197.213x | 378.542x |
+| linux / wasm-gc | **12.88** | 446.373* | 449.315 | 34.656x* | 34.885x |
+| linux / js | **26.735** | 1057.756 | 413.891 | 39.564x | 15.481x |
+| macos / native | **5.788** | 845.541 | 1051.71* | 146.074x | 181.691x* |
+| macos / wasm | **13.624*** | 2781.733* | 4640.665* | 204.185x* | 340.635x* |
+| macos / wasm-gc | **20.907*** | 949.195* | 883.99* | 45.401x* | 42.282x* |
+| macos / js | **53.541*** | 2433.832* | 827.105* | 45.458x* | 15.448x* |
+| windows / native | **10.708** | 2090.421 | 3577.493 | 195.223x | 334.1x |
+| windows / wasm | **11.631** | 2301.051 | 4198.194 | 197.84x | 360.952x |
+| windows / wasm-gc | **21.056** | 781.6 | 853.233 | 37.12x | 40.522x |
+| windows / js | **45.792*** | 1899.291 | 814.526 | 41.476x* | 17.788x* |
 
-## Results
+## Dictionary phrase corpus (ns per character)
 
-### JS target (`moon run --target js --release`)
+| OS / backend | justjavac | walkzzz | toolkit | vs walkzzz | vs toolkit |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| linux / native | **8.021*** | 546.355 | 712.028 | 68.112x* | 88.766x* |
+| linux / wasm | **10.143** | 1368.357 | 2455.87 | 134.9x | 242.113x |
+| linux / wasm-gc | **22.305** | 501.294 | 466.723 | 22.474x | 20.925x |
+| linux / js | **26.955*** | 1092.071 | 423.921 | 40.514x* | 15.727x* |
+| macos / native | **11.957*** | 1109.042* | 1345.278* | 92.751x* | 112.508x* |
+| macos / wasm | **17.041*** | 2622.449* | 3986.852* | 153.893x* | 233.961x* |
+| macos / wasm-gc | **38.112*** | 1076.671* | 833.854* | 28.25x* | 21.879x* |
+| macos / js | **43.71*** | 1610.12* | 725.531* | 36.837x* | 16.599x* |
+| windows / native | **14.706** | 2084.874 | 3519.403 | 141.77x | 239.317x |
+| windows / wasm | **15.391** | 2345.188 | 4086.653 | 152.376x | 265.526x |
+| windows / wasm-gc | **31.515** | 804.993 | 816.903 | 25.544x | 25.921x |
+| windows / js | **45.275** | 2315.143* | 767.717 | 51.135x* | 16.957x |
 
-| Case | chars | justjavac ns/char | walkzzz ns/char | toolkit ns/char | vs walkzzz | vs toolkit |
-|---|---:|---:|---:|---:|---:|---:|
-| prose (100-char chunks) | 50000 | 37.8 | 1304.9 | 465.7 | 34.51x | 12.31x |
-| phrase corpus (100-char chunks) | 191171 | 30.8 | 1320.7 | 1602.4 | 42.91x | 52.07x |
-| single chars (100-char chunks) | 62096 | 106.0 | 3382.7 | 1260.9 | 31.93x | 11.90x |
-| mixed ASCII/Han (100-char chunks) | 30000 | 92.9 | 4607.7 | 1096.5 | 49.59x | 11.80x |
-| char_pinyins all readings | 44440 | 188.5 | 377.6 | 620.5 | 2.00x | 3.29x |
+## All pinyin-data characters, chunked (ns per character)
 
-Throughput (Mchars/s):
+| OS / backend | justjavac | walkzzz | toolkit | vs walkzzz | vs toolkit |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| linux / native | **4.734** | 406.771 | 604.967 | 85.931x | 127.801x |
+| linux / wasm | **7.234** | 1018.66 | 2028.029 | 140.82x | 280.355x |
+| linux / wasm-gc | **18.42** | 370.91 | 372.021 | 20.136x | 20.196x |
+| linux / js | **19.697*** | 841.09 | 331.223 | 42.702x* | 16.816x* |
+| macos / native | **7.308*** | 753.55* | 1222.347* | 103.108x* | 167.253x* |
+| macos / wasm | **9.512** | 1431.232* | 3493.43* | 150.46x* | 367.251x* |
+| macos / wasm-gc | **33.053*** | 617.465* | 632.084* | 18.681x* | 19.123x* |
+| macos / js | **40.461*** | 1316.802* | 516.712* | 32.545x* | 12.771x* |
+| windows / native | **8.294** | 1351.233 | 3012.919 | 162.926x | 363.285x |
+| windows / wasm | **12.358** | 1704.379 | 3386.613 | 137.912x | 274.031x |
+| windows / wasm-gc | **27.065** | 556.749 | 695.078 | 20.571x | 25.682x |
+| windows / js | **32.725*** | 1386.453 | 666.223* | 42.367x* | 20.358x* |
 
-| Case | justjavac | walkzzz | toolkit |
-|---|---:|---:|---:|
-| prose | 26.44 | 0.77 | 2.15 |
-| phrase corpus | 32.49 | 0.76 | 0.62 |
-| single chars | 9.44 | 0.30 | 0.79 |
-| mixed ASCII/Han | 10.76 | 0.22 | 0.91 |
-| char_pinyins all readings | 5.31 | 2.65 | 1.61 |
+## Mixed Han, ASCII, digits, and punctuation (ns per character)
 
-Single-call scaling (ns/char):
+| OS / backend | justjavac | walkzzz | toolkit | vs walkzzz | vs toolkit |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| linux / native | **3.968*** | 380.165 | 538.233 | 95.796x* | 135.627x* |
+| linux / wasm | **6.307** | 1017.738 | 1801.125* | 161.355x | 285.555x* |
+| linux / wasm-gc | **10.697** | 311.441 | 307.823 | 29.114x | 28.776x |
+| linux / js | **17.504** | 929.692 | 264.458 | 53.112x | 15.108x |
+| macos / native | **6.88*** | 849.15* | 1201.772* | 123.421x* | 174.673x* |
+| macos / wasm | **9.475*** | 1933.809* | 2877.009* | 204.089x* | 303.632x* |
+| macos / wasm-gc | **18.97*** | 677.432* | 465.5* | 35.71x* | 24.538x* |
+| macos / js | **29.448*** | 1727.142* | 452.073* | 58.651x* | 15.352x* |
+| windows / native | **8.353** | 1643.583 | 2849.488 | 196.774x | 341.148x |
+| windows / wasm | **11.211** | 1764.727 | 3158.298 | 157.413x | 281.718x |
+| windows / wasm-gc | **20.737** | 564.256 | 583.362 | 27.21x | 28.131x |
+| windows / js | **36.71*** | 1737.676 | 519.636 | 47.336x* | 14.155x* |
 
-| Length | justjavac | walkzzz | toolkit |
-|---:|---:|---:|---:|
-| 1000 | 147.5 | 27034.9 | 696.8 |
-| 2000 | 54.3 | 30159.4 | 820.7 |
-| 4000 | 55.6 | 56063.8 | 668.8 |
-| 8000 | 53.3 | 255977.7 | 2630.7 |
+## All readings of every character (ns per character)
 
-### Native target (`moon run --target native --release`)
+| OS / backend | justjavac | walkzzz | toolkit | vs walkzzz | vs toolkit |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| linux / native | **45.127** | 108.108 | 242.903 | 2.396x | 5.383x |
+| linux / wasm | **98.898** | 250.208 | 627.322 | 2.53x | 6.343x |
+| linux / wasm-gc | **37.941** | 85.905 | 147.871 | 2.264x | 3.897x |
+| linux / js | **56.248** | 82.992 | 169.638 | 1.475x | 3.016x |
+| macos / native | **105.89*** | 240.421* | 579.938* | 2.27x* | 5.477x* |
+| macos / wasm | **171.905** | 378.632 | 1198.232* | 2.203x | 6.97x* |
+| macos / wasm-gc | **74.947*** | 161.982* | 265.087* | 2.161x* | 3.537x* |
+| macos / js | **123.419*** | 162.807* | 244.227* | 1.319x* | 1.979x* |
+| windows / native | **164.331** | 451.424 | 1124.892 | 2.747x | 6.845x |
+| windows / wasm | **159.149** | 442.771 | 1093.364 | 2.782x | 6.87x |
+| windows / wasm-gc | **61.445** | 139.934 | 233.968 | 2.277x | 3.808x |
+| windows / js | **91.838** | 120.732 | 300.071 | 1.315x | 3.267x |
 
-| Case | chars | justjavac ns/char | walkzzz ns/char | toolkit ns/char | vs walkzzz | vs toolkit |
-|---|---:|---:|---:|---:|---:|---:|
-| prose (100-char chunks) | 50000 | 15.6 | 1696.5 | 2743.9 | 108.74x | 175.87x |
-| phrase corpus (100-char chunks) | 191171 | 26.6 | 5902.4 | 15339.3 | 221.85x | 576.56x |
-| single chars (100-char chunks) | 62096 | 138.4 | 6386.3 | 14832.0 | 46.16x | 107.21x |
-| mixed ASCII/Han (100-char chunks) | 30000 | 50.1 | 6068.0 | 12388.4 | 121.07x | 247.18x |
-| char_pinyins all readings | 44440 | 679.9 | 2420.7 | 4463.3 | 3.56x | 6.56x |
+## Single call, 1,000 characters (ns per character)
 
-Throughput (Mchars/s):
+| OS / backend | justjavac | walkzzz | toolkit | vs walkzzz | vs toolkit |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| linux / native | **4.07** | 1323.894 | 757.577* | 325.242x | 186.114x* |
+| linux / wasm | **5.413** | 2885.349 | 2399.654 | 533.041x | 443.314x |
+| linux / wasm-gc | **11.79** | 1552.553 | 671.004 | 131.682x | 56.912x |
+| linux / js | **28.167** | 7227.507 | 427.47* | 256.591x | 15.176x* |
+| macos / native | **8.562*** | 3490.591* | 1628.229* | 407.707x* | 190.18x* |
+| macos / wasm | **11.979*** | 6047.362* | 4047.472* | 504.819x* | 337.873x* |
+| macos / wasm-gc | **22.39*** | 4402.971* | 1249.365* | 196.65x* | 55.8x* |
+| macos / js | **43.843*** | 10529.937* | 973.799* | 240.176x* | 22.211x* |
+| windows / native | **8.647** | 4529.77 | 3846.67 | 523.883x | 444.881x |
+| windows / wasm | **9.511** | 5255.639 | 4117.769 | 552.591x | 432.953x |
+| windows / wasm-gc | **19.85** | 3075.009 | 1241.123 | 154.912x | 62.525x |
+| windows / js | **44.563*** | 11807.575 | 885.567* | 264.964x* | 19.872x* |
 
-| Case | justjavac | walkzzz | toolkit |
-|---|---:|---:|---:|
-| prose | 64.10 | 0.59 | 0.36 |
-| phrase corpus | 37.59 | 0.17 | 0.07 |
-| single chars | 7.23 | 0.16 | 0.07 |
-| mixed ASCII/Han | 19.95 | 0.16 | 0.08 |
-| char_pinyins all readings | 1.47 | 0.41 | 0.22 |
+## Single call, 8,000 characters (ns per character)
 
-Single-call scaling (ns/char):
+| OS / backend | justjavac | walkzzz | toolkit | vs walkzzz | vs toolkit |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| linux / native | **3.97** | 7395.064 | 1286.955 | 1862.968x | 324.21x |
+| linux / wasm | **5.272** | 14683.159 | 2747.039 | 2784.891x | 521.019x |
+| linux / wasm-gc | **11.376** | 11140.092 | 2934.506 | 979.269x | 257.957x |
+| linux / js | **27.463** | 48061.449 | 432.906* | 1750.043x | 15.763x* |
+| macos / native | **7.977*** | 16854.85* | 3808.324* | 2112.917x* | 477.41x* |
+| macos / wasm | **11.219*** | 34383.55 | 6575.72* | 3064.679x* | 586.108x* |
+| macos / wasm-gc | **21.736*** | 26984.271 | 4268.383* | 1241.445x* | 196.372x* |
+| macos / js | **38.638** | 63296.407 | 781.33* | 1638.202x | 20.222x* |
+| windows / native | **8.348** | 21862.189 | 5919.334 | 2618.888x | 709.082x |
+| windows / wasm | **9.152** | 28170.363 | 4795.576 | 3078.046x | 523.991x |
+| windows / wasm-gc | **20.46** | 21570.183 | 5334.075* | 1054.276x | 260.711x* |
+| windows / js | **43.303** | 82510.302 | 816.862 | 1905.407x | 18.864x |
 
-| Length | justjavac | walkzzz | toolkit |
-|---:|---:|---:|---:|
-| 1000 | 71.4 | 14260.7 | 13350.8 |
-| 2000 | 74.1 | 18898.5 | 12793.9 |
-| 4000 | 75.5 | 30731.3 | 16288.2 |
-| 8000 | 64.9 | 57199.0 | 17542.2 |
+## Runners
 
-## Analysis
+- linux · AMD EPYC 9V45 96-Core Processor (x86_64)
+- macos · Apple M1 (Virtual) (arm64)
+- windows · AMD EPYC 7763 64-Core Processor                 (AMD64)
 
-1. **Character lookup is O(1).** `justjavac/pinyin` uses a dense 16-bit table
-   for U+3400..U+9FFF and bucketed binary search for other blocks, with all
-   syllable strings pre-rendered in six tables (tone marks, plain, plain+v,
-   tone numbers, tone numbers+v, first letter). Text conversion therefore does
-   no per-syllable string formatting and stays linear in input length.
-2. **Phrase matching is hash-based and length-ordered.** Phrases are grouped by
-   their first two characters and looked up through a 16,384-slot open-addressed
-   hash table (max 10 probes, 2,923 total probes across 7,451 groups). Inside a
-   group, phrases are sorted by length descending, so the first prefix match is
-   the longest match. This is visible on the phrase-dense corpus: 30.8 ns/char
-   on JS and 26.6 ns/char on native, essentially the same as ordinary prose.
-3. **`walkzzz/pinyin` is quadratic in single-call text length.** Its
-   `convert_to_pinyin_string` rebuilds the remaining suffix with
-   `String::from_array(char_array[i:])` for every input character, then probes
-   phrase tables of lengths 1..5. In the scaling test, JS ns/char grows from
-   27,035 (1k) to 255,978 (8k); native grows from 14,261 to 57,199. Chunking
-   text into 100-character sentences hides most of this, which is why the
-   chunked benchmark still reports ~1.3-1.7 µs/char.
-4. **`wjhfather/pinyin-toolkit` renders tokens with `+` concatenation.** Each
-   token is formatted by parsing and re-formatting its reading, and
-   `append_rendered` does `current + separator + rendered`, so a single call is
-   quadratic in output length. On JS (rope strings) this is relatively cheap;
-   on native it dominates (15.3 µs/char on the phrase corpus). It also has no
-   bundled phrase data by design.
-5. **Single-character "all readings" API.** `char_pinyins` is the only case
-   where the gap is small (2.0x on JS, 3.6x on native), because the benchmark
-   is dominated by allocating an `Array[String]` per character in all three
-   libraries; the lookup itself is a small fraction of the cost.
-6. **Semantic differences** (not part of the timing, shown for context):
-   `重庆银行行长说：音乐很好听。` produces
-   - `justjavac/pinyin`: `chóng qìng yín háng háng zhǎng shuō：yīn yuè hěn hǎo tīng。`
-   - `walkzzz/pinyin`: `chóng qìng yín háng xíng háng cháng zhǎng shuō shuì yuè ： yīn yuè hěn hǎo hào tīng 。`
-   - `wjhfather/pinyin-toolkit` (empty lexicon): `zhòng qìng yín xíng xíng zhǎng shuō：yīn lè hěn hǎo tīng。`
-
-   The three libraries also differ in non-Han handling: `justjavac/pinyin`
-   preserves punctuation and whitespace verbatim and only inserts the separator
-   between adjacent syllables or between a syllable and an ASCII alphanumeric
-   run; `walkzzz/pinyin` writes a separator after every syllable before
-   trimming the trailing one; `wjhfather/pinyin-toolkit` preserves unknown
-   characters with `PreserveUnknown`.
-
-## Reproduce
-
-```bash
-cd bench
-python gen_corpus.py
-moon run --target js --release src
-moon run --target native --release src
+```text
+moon 0.1.20261218 (5275a5f 2026-12-18)
+moonc v1.0.0-rc2+eb1e4db0e-nightly (2026-12-18)
+moonrun 0.1.20261218 (5275a5f 2026-12-18)
 ```
-
-The module uses `moon.work` to resolve `justjavac/pinyin` from the sibling
-`..` directory; `walkzzz/pinyin` and
-`wjhfather/pinyin-toolkit` are resolved from Mooncakes.

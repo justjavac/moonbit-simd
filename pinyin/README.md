@@ -14,10 +14,12 @@ disambiguates polyphones using a phrase dictionary. It runs unchanged on
   v0.20.1 are compressed to **9,173** override/blocking entries and matched
   with a bigram hash table plus length-ordered scan (longest match).
 - **Fast:** O(1) character lookup (dense 16-bit table for U+3400..U+9FFF,
-  bucketed binary search elsewhere), pre-rendered syllable strings, and no
-  per-syllable formatting during conversion. Measured **26-32 Mchar/s on JS**
-  and **38-64 Mchar/s on native** on realistic prose and phrase-dense corpora
-  (100-character calls); see [BENCHMARK.md](BENCHMARK.md).
+  bucketed binary search elsewhere), pre-rendered syllable strings, and a SIMD
+  path on native and linear-memory Wasm. Repository CI measures **4-15 ns/char
+  on native**, **6-17 ns/char on wasm**, **11-38 ns/char on wasm-gc** and
+  **18-54 ns/char on JS** for 100-character prose, phrase, single-character and
+  mixed chunks, **19-204x** faster than `walkzzz/pinyin` and **13-379x** faster
+  than `wjhfather/pinyin-toolkit`; see [BENCHMARK.md](BENCHMARK.md).
 - **Compact:** three base64 blobs total **303,283 bytes** (404,380 base64
   characters), decoded lazily once on first use. Measured raw JS bundle
   increment **437,554 bytes** (268,674 bytes gzip), with every blob chunk
@@ -196,28 +198,29 @@ Known limits:
 
 ## Performance
 
-Benchmarked against `walkzzz/pinyin` 0.8.2 and
-`wjhfather/pinyin-toolkit` 0.1.0 on the same corpora (100-character chunks,
-default settings, tone marks, separator `" "`) on an i7-13650HX with
-Node.js v22.23.4 and MoonBit `0.1.20261215`:
+Measured by repository CI on Linux, macOS and Windows runners across four
+backends against `walkzzz/pinyin` 0.8.2 and `wjhfather/pinyin-toolkit` 0.1.0
+(100-character chunks, default settings, tone marks, separator `" "`). Values
+are nanoseconds per character; ranges span the three CI runners:
 
-| Target | Corpus | justjavac ns/char | walkzzz ns/char | toolkit ns/char |
-| --- | --- | ---: | ---: | ---: |
-| JS | prose (50k chars) | 37.8 | 1304.9 | 465.7 |
-| JS | phrase corpus (191k chars) | 30.8 | 1320.7 | 1602.4 |
-| JS | single chars (62k units) | 106.0 | 3382.7 | 1260.9 |
-| JS | mixed ASCII/Han (30k chars) | 92.9 | 4607.7 | 1096.5 |
-| native | prose (50k chars) | 15.6 | 1696.5 | 2743.9 |
-| native | phrase corpus (191k chars) | 26.6 | 5902.4 | 15339.3 |
-| native | single chars (62k units) | 138.4 | 6386.3 | 14832.0 |
-| native | mixed ASCII/Han (30k chars) | 50.1 | 6068.0 | 12388.4 |
+| Backend | prose | phrase corpus | single chars | mixed ASCII/Han | all readings |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| native (SIMD) | 4.7-10.7 | 8.0-14.7 | 4.7-8.3 | 4.0-8.4 | 45-164 |
+| wasm (SIMD) | 6.7-13.6 | 10.1-17.0 | 7.2-12.4 | 6.3-11.2 | 99-172 |
+| wasm-gc (scalar) | 12.9-21.1 | 22.3-38.1 | 18.4-33.1 | 10.7-20.7 | 38-75 |
+| js (scalar) | 26.7-53.5 | 27.0-45.3 | 19.7-40.5 | 17.5-36.7 | 56-123 |
 
-`wjhfather/pinyin-toolkit` ships no phrase dictionary by design (empty
-lexicon used); `walkzzz/pinyin` is quadratic in single-call text length because
-it rebuilds the remaining suffix for every character, which the scaling test
-makes visible (27 µs/char at 1k to 256 µs/char at 8k on JS). Full methodology,
-scaling tables, `char_pinyins` comparison and sample outputs are in
-[BENCHMARK.md](BENCHMARK.md); the harness lives in `bench`.
+On the conversion workloads, `justjavac/pinyin` is **19-204x** faster than
+`walkzzz/pinyin` and **13-379x** faster than `wjhfather/pinyin-toolkit`; on
+`char_pinyins` all-readings lookups the gap is smaller (**1.3-2.8x** and
+**2.0-7.0x**), because all three libraries allocate an array per character.
+`wjhfather/pinyin-toolkit` ships no phrase dictionary by design (empty lexicon
+used); `walkzzz/pinyin` is quadratic in single-call text length because it
+rebuilds the remaining suffix for every character, which the scaling test makes
+visible (8,000-character call: 4-43 ns/char for `justjavac/pinyin` versus up to
+82,500 ns/char for `walkzzz/pinyin`). Full per-OS/backend tables, scaling,
+sample outputs and the complete JSON snapshot are in
+[BENCHMARK.md](BENCHMARK.md) and [BENCHMARK-DATA.json](BENCHMARK-DATA.json).
 
 ## Size
 

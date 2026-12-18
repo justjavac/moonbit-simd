@@ -73,8 +73,10 @@ test {
   lazily once on first use. The measured JS bundle increment is 437,554 bytes
   raw (268,674 bytes gzip), with each blob chunk present exactly once.
 - Dense 16-bit table for U+3400..U+9FFF, bucketed binary search for other
-  blocks, bigram hash for phrase longest-match, and pre-rendered syllable
-  tables: 30-40 ns/char on JS and 16-27 ns/char on native in the benchmark.
+  blocks, bigram hash for phrase longest-match, pre-rendered syllable tables,
+  and a SIMD path on native and linear-memory Wasm: CI benchmarks measure
+  4-15 ns/char on native, 6-17 ns/char on wasm, 11-38 ns/char on wasm-gc and
+  18-54 ns/char on JS.
 - See `SIZE.md` and `BENCHMARK.md` for the full reports.
 
 ## License
