@@ -1,0 +1,63 @@
+// Generated file, DON'T EDIT IT
+package "justjavac/pinyin"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn char_first_letter(Char) -> Char?
+
+pub fn char_pinyin(Char) -> String?
+
+pub fn char_pinyin_with(Char, tone? : ToneStyle, v? : Bool) -> String?
+
+pub fn char_pinyins(Char) -> Array[String]
+
+pub fn is_han(Char) -> Bool
+
+pub fn is_polyphonic(Char) -> Bool
+
+pub fn pinyin(String) -> String
+
+pub fn pinyin_array(String) -> Array[String]
+
+pub fn pinyin_array_with(String, Options) -> Array[String]
+
+pub fn pinyin_initials(String) -> String
+
+pub fn pinyin_number(String) -> String
+
+pub fn pinyin_plain(String) -> String
+
+pub fn pinyin_with(String, Options) -> String
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub struct Options {
+  tone : ToneStyle
+  pattern : Pattern
+  separator : String
+  v : Bool
+  phrase : Bool
+}
+pub fn Options::new(tone? : ToneStyle, pattern? : Pattern, separator? : String, v? : Bool, phrase? : Bool) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Pattern {
+  Full
+  FirstLetter
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ToneStyle {
+  ToneMark
+  ToneNumber
+  NoTone
+}
+
+// Type aliases
+
+// Traits

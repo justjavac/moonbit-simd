@@ -11,4 +11,5 @@ members = [
   "./wc",
   "./bytecount",
   "./string",
+  "./pinyin",
 ]

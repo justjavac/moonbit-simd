@@ -98,7 +98,7 @@ async fn main {
   for module_dir in directories {
     guard [
       "crc32", "url", "utf8", "base64", "atoi", "argminmax", "uuid", "ryu", "memchr",
-      "wc", "bytecount", "string",
+      "wc", "bytecount", "string", "pinyin",
     ].contains(module_dir) else {
       fail("Expected a configured workspace library: " + module_dir)
     }
