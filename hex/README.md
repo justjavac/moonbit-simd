@@ -226,6 +226,35 @@ moon test ./hex --target all
 moon test ./hex --target native --enable-coverage
 ```
 
+## Performance summary (CI snapshot)
+
+Measured on GitHub-hosted CI runners across Windows, Linux, and macOS on `native`, `wasm`,
+`wasm-gc`, and `js` (112 cases per backend, 1,344 measurements, attempt 1 of CI runs on
+source commit `e5dcc96`). Full tables, unrounded statistics, and exact per-module run links
+are in [BENCHMARK.md](BENCHMARK.md) and `BENCHMARK-DATA.json`. All ratios below use unrounded
+mean latencies within each OS/backend (`best-ours` = fastest `own-*` label).
+
+**Strengths (native and linear-memory `wasm`):**
+- Validation (`is_valid`) is a standout SIMD win: `SIMD/scalar` median **~13.0x on native**
+  and **~14.3x on `wasm`**, and `best-ours` reaches **~13.9x / ~35x** over the independent
+  scalar `reference` on 8 KiB inputs.
+- `encode_bytes` at 4 KiB reaches `SIMD/scalar` ~3.6x (native) / ~4.5x (`wasm`) and `best-ours`
+  ~24–37x over `moonbase` byte encoding. Bulk `decode` at 8 KiB reaches `SIMD/scalar` ~2.8x
+  (native) / ~4.6x (`wasm`).
+
+**Where performance is weak and why:**
+- **`encode` to `String` at 1 MiB** is roughly tied with the fastest comparison (`core` /
+  `moonbase`): `best-ours` median ~1.00x on native and ~0.96x on `wasm`. Encoding hex digits
+  is SIMD-fast, but producing a UTF-16 `String` writes and copies multi-megabyte staging
+  buffers, so allocation and memory copies bound end-to-end time (`encode_bytes` avoids
+  that `String` representation step and scales much better).
+- **Tiny inputs** (`encode` at 16 bytes, `decode` at 32 bytes): `encode` 16-byte `best-ours`
+  medians are ~0.86–0.95x on native/`wasm`/`js` with `SIMD/scalar` ~0.91–0.97x — per-call
+  output allocation and dispatch overhead dominate over SIMD arithmetic.
+- **`wasm-gc` and `js` scalar fallback:** SIMD hex kernels run on `native` and `wasm`; on
+  `wasm-gc` and `js` `simd=true` executes the scalar path, so `SIMD/scalar` is ~1.0x there
+  (cross-backend summary medians blend these scalar-fallback backends with SIMD backends).
+
 ## License and attribution
 
 Licensed under MIT (`LICENSE`): `Copyright (c) 2026 justjavac` and

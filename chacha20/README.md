@@ -270,6 +270,36 @@ moon test ./chacha20 --target all
 moon test ./chacha20 --target native --enable-coverage
 ```
 
+## Performance summary (CI snapshot)
+
+Measured across three OSes and four backends on CI (33 cases per backend, 396 measurements,
+attempt 1 on source commit `e5dcc96`). Full tables, run URLs, and statistics are in
+[BENCHMARK.md](BENCHMARK.md) and `BENCHMARK-DATA.json`.
+
+**Strengths:**
+- Bulk `xor` at >= 256 bytes uses four-block lane-parallel `i32x4` batches on native (zero
+  in-round lane shuffles, avoiding native SSE2 scalarized byte shuffles) and row `V128` on
+  `wasm`. CI `SIMD/scalar` medians on 256 B / 4 KiB streams are **~1.6–1.7x on native** and
+  **~1.9x on `wasm`**, and `best-ours` medians are **~6x native / ~16x `wasm` over `mooncrypt`**
+  on 256 B streams (~7x / ~19x at 4 KiB, ~5x cross-backend median at 1 MiB). `mooncrypt`
+  assembles words byte-by-byte and copies its output buffer, which our direct 32-bit word
+  XOR avoids.
+
+**Weak cases and why:**
+- **Single-block and short streams on native (`block`, `xor` < 256 B):** `SIMD/scalar` is
+  **~1.0x** by measured dispatch policy — native single-block SIMD (variable-count `i32x4`
+  shifts and scalarized lane shuffles) measured slower than scalar 32-bit words, so native
+  `block` and short `xor` intentionally run the scalar kernel. Even on the scalar block
+  path, ours beats `mooncrypt` by ~3.8x median on `block`. `wasm` runs row `V128` for `block`
+  (`SIMD/scalar` ~1.06x median).
+- **Tiny 64-byte `xor` on `js`:** `js` (and `wasm-gc`) routes `simd=true` through
+  `dispatch_fallback.mbt` `xor_simd`, which wraps `scalar_xor` in an extra function call.
+  On 64-byte calls on `js`, this non-inlined wrapper hop makes `own-simd` measure **~0.58x**
+  of `own-scalar` latency (~1.7x slower) while producing identical bytes (`wasm-gc` is ~0.99x
+  because the extra hop is cheaper there).
+- **1 MiB streams:** fresh output allocation and memory traffic temper `SIMD/scalar` ratios
+  relative to L2-resident sizes. `wasm-gc`/`js` use scalar fallback throughout.
+
 ## License
 
 MIT (`license = "MIT"` in `moon.mod`, full text in [LICENSE](LICENSE)). Chosen from

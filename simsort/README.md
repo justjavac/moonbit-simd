@@ -420,6 +420,41 @@ lines across `api.mbt`, `scalar.mbt`, `simd_block.mbt`, `simd_native.mbt`,
 `network_native.mbt`; non-native fallback files excluded from native
 compilation via `moon.pkg` `targets`).
 
+## Performance summary (CI snapshot)
+
+Measured across three OSes and four backends on CI (66 cases per backend, 792 measurements,
+attempt 1 on source commit `e5dcc96`). `<size>` is element count (each element 4 bytes).
+Every timed callback builds a fresh copy of the prepared source array (`fresh_copy`) and
+sorts it in place with `bench.keep` for all three labels (`own-scalar`, `own-simd`, `core` =
+core `Array.sort()` introsort). Full tables and run links are in [BENCHMARK.md](BENCHMARK.md)
+and `BENCHMARK-DATA.json`.
+
+**Strengths:**
+- **Random `Int32`/`UInt32` on native and linear-memory `wasm`:** branchless straight-line
+  `V128` sorting networks beat core introsort. CI `best-ours` vs `core` medians on random
+  4K are **~2.05x native / ~2.13x `wasm`** (SIMD over `own-scalar` ~1.66x / ~1.5x), and on
+  random 64K **~2.58x native / ~2.61x `wasm`** (SIMD/scalar ~1.48x / ~1.44x). Core's introsort
+  allocates slice views/partition tuples on this toolchain, whereas network stages run in
+  fixed straight-line vector code.
+
+**Weak cases and why:**
+- **Duplicate-heavy inputs (`dups`, 16 distinct keys) lose to `core` on most backends:**
+  CI `best-ours` vs `core` medians are **~0.40x on native at 4K (~0.62x at 64K)**, **~0.57x
+  on `wasm` at 4K (~1.06x at 64K)**, and **~0.39–0.55x on `wasm-gc` and `js`** — even though
+  `own-simd` itself is ~1.2–1.6x faster than `own-scalar` on native and ~2.6–2.9x on `wasm`.
+  Cause: sorting networks plus bottom-up merge execute fixed `O(n log(n/b))` work and allocate
+  and traverse an `O(n)` ping-pong merge buffer regardless of key multiplicity, whereas
+  quicksort partitioning skips equal keys and isolates 16 distinct values in much less work
+  without an `O(n)` merge buffer. Sample-adaptive branchy merge and heavier native SSE2
+  `min_s`/`max_s` emulation plus non-shuffle permutes reduce, but do not close, that gap.
+- **Monotonic `sorted` / `rev` have `SIMD/scalar` ~1.0x by design:** `simd=true` runs an
+  `O(n)` scalar monotonic pre-check first (ascending returns immediately, descending reverses
+  in place), so monotonic inputs never enter vector networks; the pre-check still beats
+  `core` on many cases (e.g. `rev` cross-backend `best-ours` median ~3.3x at 4K).
+- **Scalar fallback backends and tiny arrays:** `wasm-gc` and `js` run scalar sorting for
+  `simd=true` (`SIMD/scalar` ~1.0x, `best-ours` vs `core` ~0.95–1.1x on random), and at
+  `size = 32` the symmetric `fresh_copy` allocation/copy dominates ratios.
+
 ## References and license
 
 - Upstream: [intel/x86-simd-sort](https://github.com/intel/x86-simd-sort),

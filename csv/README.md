@@ -282,6 +282,42 @@ scanner for `separators`, across short, 4 KiB mixed/unquoted/quoted-heavy,
 `CSV_BENCHMARK_REVERSE=1` to reverse implementation iteration order. Measured
 results are published by maintainers in [BENCHMARK.md](BENCHMARK.md).
 
+## Performance summary (CI snapshot)
+
+Measured across three OSes and four backends on CI (72 cases per backend, 864 measurements,
+attempt 1 on source commit `e5dcc96`). Full tables, run links, and unrounded statistics are
+in [BENCHMARK.md](BENCHMARK.md) and `BENCHMARK-DATA.json`. `separators-*` compares against
+an independent scalar parity `reference` (and `own-scalar`); `parse-*` compares strict RFC
+4180 decoding against core `encoding/csv` (`core`).
+
+**Strengths — stage-1 separator indexing (`find_separators`):**
+- `V128` compares + `bitmask` and shift-fold prefix XOR (replacing upstream carry-less
+  multiply to stay portable without `PCLMULQDQ`) scan 64 bytes per step and give strong
+  `SIMD/scalar` speedups: **~3.9–4.0x on native** and **~3.2–3.8x on `wasm`** at 4 KiB and
+  1 MiB, and ~3.2–4.5x over the independent `reference`.
+
+**Weak cases — full `parse` vs core `encoding/csv` and `SIMD/scalar` on `parse`:**
+- **Full `parse` is slower than `core` on native, `wasm-gc`, and especially `js`:** CI
+  `best-ours` vs `core` medians are **~0.72–0.73x on native**, **~0.85–0.88x on `wasm-gc`**,
+  and **~0.30–0.37x on `js`** (roughly 2.7–3.3x slower on `js`). On linear-memory `wasm`,
+  ours is faster (`best-ours` vs `core` **~1.46–1.52x**).
+- **Why `parse` does not inherit the separator SIMD win, and why it varies by backend:**
+  1. *Input representation asymmetry:* `core` receives an already-decoded UTF-16 `StringView`
+     outside timing and scans/slices UTF-16 directly with no UTF-8 transcoding. Ours reads
+     raw UTF-8 `BytesView`, validates UTF-8, unescapes `""`, allocates per-field `String`s,
+     and decodes UTF-8 to UTF-16 per field. Separator bitmasking is a small fraction of this
+     end-to-end work, so `parse` `SIMD/scalar` stays around ~1.0–1.1x.
+  2. *Platform `TextDecoder` per field on `js`:* our field decoding calls core
+     `@utf8.decode`, which on `js` delegates to the platform `new TextDecoder(...)`
+     (`core/encoding/utf8/decode_js.mbt`). Calling `TextDecoder` for every field of thousands
+     of cells crosses the JS/host boundary repeatedly, explaining why `js` is by far the
+     weakest backend relative to `core`'s UTF-16 `StringView` slicing. On linear-memory `wasm`,
+     core's UTF-8 decode and `StringView` machinery are pure Wasm and `core` has no `TextDecoder`
+     shortcut, so our direct byte-index field loop comes out ahead.
+  3. *Scalar fallback backends and short inputs:* `separators` and `parse` SIMD bitmask
+     paths run on native/`wasm`; on `wasm-gc`/`js` `simd=true` falls back to scalar, and CSV
+     inputs below 128 bytes (like the 48-byte `csv-short` case) also run scalar.
+
 ## License and attribution
 
 - Original MoonBit contributions and modifications: MIT (`LICENSE`).

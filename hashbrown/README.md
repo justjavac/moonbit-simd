@@ -344,6 +344,46 @@ moon -C benchmarks bench --target native --release --no-parallelize -p justjavac
 
 See [BENCHMARK.md](BENCHMARK.md) for published benchmark context when generated.
 
+## Performance summary (CI snapshot)
+
+Measured across three OSes and four backends on CI (48 cases per backend, 576 measurements,
+attempt 1 on source commit `e5dcc96`). `core` is core `HashMap` created with matching initial
+capacity hint (both maps allocate `2N` buckets for these power-of-two `N` values so neither
+rehashes during `N` timed inserts). Full tables and run links are in [BENCHMARK.md](BENCHMARK.md)
+and `BENCHMARK-DATA.json`.
+
+**Strengths:**
+- **Adversarial / collision-heavy buckets (`collide-*`, `hash = id % 16` over 1024 keys):**
+  SwissTable's flat 1-byte tags, triangular `probe_seq` cluster skipping, and tag masks beat
+  core Robin Hood linear-cluster shifting by large margins: `collide-hit` `best-ours` vs `core`
+  medians **~8.8x native, ~9.0x `wasm`**, ~3.2x `wasm-gc`, ~4.5x `js` (~5.4x cross-backend median).
+- **SIMD group matching vs our own scalar group loop:** on native/`wasm`, 16-byte `V128`
+  control-byte matching beats our scalar 16-byte group scan on multi-group probes — native
+  `SIMD/scalar` medians ~2.2x on 16K `int-build`, ~2.6x on 16K `int-miss`, and ~1.3–1.6x on
+  lookups (`wasm` ~1.4–1.9x). `wasm-gc`/`js` use scalar group matching (`SIMD/scalar` ~1.0x
+  on builds).
+
+**Weak cases and why (hash map layout, not just SIMD):**
+- **Uniform-key lookups and builds tie or lose to `core` on native/`wasm`, and lose clearly
+  on `wasm-gc`/`js`:** CI `best-ours` vs `core` medians on 16K `Int` keys are **~0.85x `int-hit`
+  and ~0.78x `int-miss` on native (~1.00x on 16K `int-build`)**, ~0.81–0.98x on `wasm`, and on
+  `wasm-gc`/`js` 16K builds drop to **~0.18x (`wasm-gc`) and ~0.26x (`js`)** with misses at
+  **~0.45x / ~0.39x**.
+  - Why core wins on uniform keys: core caches full 32-bit `hash` and probe-sequence length
+    `psl` inside one `Entry` object and compares full hashes with Robin Hood `i > entry.psl`
+    early miss termination, reaching key and value through the `Entry` pointer it already
+    loaded. Ours scans `ctrl` tags, then chases a separate `slots` pointer into a heap
+    `Some((k, v))` tuple and wraps hits in `Some(value)` — extra pointer indirection and
+    per-entry heap tuple allocations that vector tag-matching cannot eliminate.
+  - Why builds (and rehash) suffer on `wasm-gc`/`js`: storing only 7-bit tags means resize
+    rehashing recomputes hashes from live keys rather than reusing cached full hashes, and
+    per-entry `Some((k, v))` tuple allocation plus string hashing dominate small-key/hash
+    builds. Without vector group probing on `wasm-gc`/`js`, there is no vector throughput
+    benefit to offset those layout/allocation costs, whereas core's compact entry layout
+    and allocator behavior excel there.
+- Small maps (`N = 64`) mostly insert into group 0, so mask setup and mirror-byte updates are
+  fixed overhead for tiny inserts.
+
 ## License
 
 MIT (`LICENSE`). This port adapts SwissTable algorithms and control group logic

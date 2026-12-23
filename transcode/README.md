@@ -348,6 +348,47 @@ Test oracles and differential coverage:
   `612/621` lines (~`98.55%` via `moon coverage report`); the remaining few
   lines are defensive size/overflow aborts or unreachable fallback raises.
 
+## Performance summary (CI snapshot)
+
+Measured across three OSes and four backends on CI (60 cases per backend, 720 measurements,
+attempt 1 on source commit `e5dcc96`). Ours converts directly from UTF-8/UTF-16LE `BytesView`
+to fresh `Bytes` (or Bool/Int for validation/sizing) with no intermediate `String`. Core has
+no public direct byte-to-byte transcode, so `core` composes `core/encoding/utf8` and
+`utf16` codecs allocating an intermediate `String` inside timing (and for `u16-utf8-len`
+runs a full decode+encode just to read `.length()`). Read `BENCHMARK.md` and
+`BENCHMARK-DATA.json` for exact tables and run URLs.
+
+**Strengths on native and linear-memory `wasm`:**
+- `utf16le_to_utf8` bulk ASCII is a strong vector case (`packuswb` narrowing after ASCII
+  bitmask check): 1 MiB ASCII `SIMD/scalar` **~8.9x native / ~5.1x `wasm`** and `best-ours`
+  vs `core` ~2.1–5.9x. `utf8_to_utf16le` ASCII 4 KiB reaches ~2.0x native / ~2.7x `wasm`
+  `SIMD/scalar` (~5–8x over `core`).
+- Zero-allocation `is_valid_utf16le` beats `core`'s decode-and-catch validator on all
+  backends (which allocates a `String` on valid input): `SIMD/scalar` ~3.4x native / ~2.0x
+  `wasm` on 8 KiB ASCII, `best-ours` vs `core` ~1.2–1.8x. `utf8_length_from_utf16le` reports
+  large `best-ours` ratios (~6.5x median on mixed 64 KiB) — that gap reflects both vector
+  sizing and the API difference that `core` has no length-only public API, so those cases are
+  not pure encoding-throughput comparisons.
+
+**Weak cases and why:**
+- **`utf16le_to_utf8` emoji surrogate pairs (`u16-to-u8-emoji-8k`):** weakest SIMD case —
+  cross-backend `SIMD/scalar` median **~0.99x** (**~0.90x on `wasm`**, below scalar; native
+  ~1.25x). `simd=true` runs a vector validation/length pre-pass and then a conversion pass
+  whose surrogate blocks still use scalar pair spans, while `own-scalar` validates and emits
+  each pair's 4 UTF-8 bytes in one store in a single pass. Two passes without vectorized pair
+  encoding do not pay off on `wasm` (and hover near parity on native).
+- **3-byte CJK `utf8_to_utf16le` (`u8-to-u16-cjk-4k`) trails `core` on native and `js`:**
+  `best-ours` vs `core` medians are **~0.40x on native** (range ~0.33–1.72 across native runs)
+  and **~0.19x on `js`**, despite native `SIMD/scalar` ~1.4x and `wasm` `best-ours` ~2.1x.
+  On native SSE2 without SSSE3, byte `swizzle` scalarizes so 3-byte/4-byte gathering uses SWAR
+  helpers shared with scalar code rather than vector gather, limiting our margin; on `js`
+  ours falls back to a pure MoonBit scalar byte loop whereas `core` `utf8.decode` calls V8's
+  native `TextDecoder` — native C++ transcoding our scalar JS path cannot match.
+- **Allocation/bandwidth and fallback backends:** bulk 1 MiB ASCII `utf8_to_utf16le` produces
+  2 MiB of output, so allocation/zeroing and store traffic temper `SIMD/scalar` ratios
+  (~1.18x cross-backend median). `wasm-gc` and `js` run scalar fallback for `simd=true`
+  (`SIMD/scalar` ~1.0x on those backends).
+
 ## License
 
 MIT (`license = "MIT"` in `moon.mod`). Contains `Copyright (c) 2026 justjavac`

@@ -298,6 +298,44 @@ moon info ./jsonscan
 moon fmt ./jsonscan
 ```
 
+## Performance summary (CI snapshot)
+
+Measured across three OSes and four backends on CI (45 cases per backend, 540 measurements,
+attempt 1 on source commit `e5dcc96`). Labels are family-specific (`struct-*`:
+`own-scalar, own-simd, reference`; `ws-*` and `unesc-*`: `own-scalar, own-simd, core`).
+Full tables, run links, and statistics are in [BENCHMARK.md](BENCHMARK.md) and
+`BENCHMARK-DATA.json`.
+
+**Strengths on native and linear-memory `wasm`:**
+- Whitespace skipping (`skip_whitespace`) hits `SIMD/scalar` medians of **~9.4x on both native
+  and `wasm`** on 64 KiB mixed whitespace and `best-ours` ~2.7x native / ~1.7x `wasm` over
+  core `StringView.trim_start` skipped length. Even on `wasm-gc`/`js` (scalar path) `best-ours`
+  medians are ~1.5x/~3.0x over core here.
+- Structural indexing (`structural_positions`) reaches `SIMD/scalar` medians of **~2.5–3.4x
+  on native** and **~3.9–5.8x on `wasm`** (~2.5–5.1x over the independent scalar `reference`)
+  via 64-byte bitmask blocks and shift-XOR prefix parity (no carry-less multiply needed).
+- Note that cross-backend summary medians for `struct` look close to 1.0x **because `wasm-gc`
+  and `js` run scalar fallback** for `structural_positions`, `skip_whitespace`, and `unescape`
+  (`SIMD/scalar` ~1.0x on those two backends); check per-backend rows in `BENCHMARK.md` to
+  see the native/`wasm` vector results separately.
+
+**Weak cases and why:**
+- **`unesc-ascii-64k` on native trails `core`:** native `best-ours` vs `core` median is
+  **~0.49x** (range ~0.29–1.41 across native OS runs) even though `own-simd` is ~3.4x faster
+  than `own-scalar`. Cause: `core` receives a pre-decoded UTF-16 `StringView` and its string
+  fast path scans and slices UTF-16 directly with zero UTF-8 decoding, while ours reads raw
+  UTF-8 bytes, widens ASCII into UTF-16LE in a staging buffer, and then copies exact bytes
+  into a fresh `String` via `to_unchecked_string` (extra buffer touch and allocation copy).
+  On linear-memory `wasm`, where `core` must decode from UTF-8 bytes, ours wins strongly
+  (`best-ours` vs `core` median **~7.3x**).
+- **Surrogate-heavy / escape-dense `unescape` (`unesc-surrogate-16k`):** once a backslash is
+  found, adjacent escapes decode in a scalar inner loop, so `SIMD/scalar` is **~1.0x**
+  (`own-simd` and `own-scalar` share the escape decoder; `best-ours` still beats `core` full
+  JSON `parse` on average on vector backends).
+- **Position-dense 1 MiB scan and tiny early-stop `ws`:** `struct-1m` is bounded by writing
+  an `Int32` position per ~4 bytes plus final buffer copy; `ws-early-12` (19-byte view,
+  stops at byte 12) is too short for vector setup to matter beyond noise.
+
 ## License
 
 MIT. Adapted from `simdjson` v5.5.0 (revision

@@ -306,6 +306,42 @@ input conversions inside timed callbacks. `<size>` is `max(a.length(), b.length(
 in UTF-16 code units of the shared prepared pair, and `<param>` is `0` for
 `distance` workloads or `max_distance` for `distance_within` workloads.
 
+## Performance summary (CI snapshot)
+
+Measured across three OSes and four backends on CI (45 cases per backend, 540 measurements,
+attempt 1 on source commit `e5dcc96`). Distances and `<size>` are in **UTF-16 code units**
+(matching `core/diff`, not Python code points). All labels receive the same prebuilt
+`StringView` pair with zero timed conversion. Full tables and run URLs are in
+[BENCHMARK.md](BENCHMARK.md) and `BENCHMARK-DATA.json`.
+
+**Strengths — Myers bit-parallel vs core DP:**
+- On unbounded `dist-*` workloads, Myers processes 64 pattern positions per `UInt64` word
+  step (`O(n * ceil(m/64))`) instead of core's `O(n * m)` two-row DP. `best-ours` vs `core`
+  medians on 512–2K unit ASCII strings are **~60–65x on native**, **~96–99x on linear-memory
+  `wasm`**, and **~55–57x on `wasm-gc`** (~26–48x at ~64 units; ~3.5x on `js`). Even scalar
+  Myers (`simd=false`) accounts for most of that algorithmic win.
+
+**Weak cases and why:**
+- **Multi-word vector Myers (`m > 64` or `k >= 32`) is slower than our own scalar SWAR on
+  both native and `wasm`:** CI `SIMD/scalar` medians on `dist-ascii-512` (516 units) and
+  `dist-ascii-2k` (2066 units) are **~0.73x on native and ~0.71–0.72x on `wasm`** (case ranges
+  roughly 0.43–1.0). `own-simd` still beats `core` DP via the Myers algorithm, but for pure
+  single-pair multi-word latency `simd=false` is the faster setting on all backends.
+  - Why: vector lane 1 holds the *next sequential block of the same string*, whose bit-0
+    input depends on lane 0's bit-63 carry from the same column. Resolving that cross-lane
+    carry in SIMD requires evaluating `D0` twice per vector pair (two-stage `D0`), roughly
+    doubling serial carry-chain depth per 128 pattern bits, plus cross-lane moves and vector
+    loads/stores. Upstream RapidFuzz uses SIMD lanes to run *independent string pairs* in
+    parallel for batch APIs, not adjacent words of one pair. For `1 <= k <= 31` both `simd`
+    settings share the single-`UInt64` `small_band` inner loop (`SIMD/scalar` ~1.0x).
+- **Far over-threshold bounded search on `js` (and marginal on `wasm-gc`):** on `within-far-2k`
+  (2048 units, `k = 20`, strings much farther apart than `k`), `core` banded DP exits early
+  via its row-minimum bound without building a Myers pattern table, while ours builds the
+  pattern bitmask table first. On `js`, `best-ours` vs `core` median is **~0.27x** (and
+  `within-wide-512` at `k = 40` is **~0.66x** on `js`, ~0.93x on `wasm-gc`) because pure
+  MoonBit pattern packing and JS code-unit indexing cost more than core's early-exiting loop
+  before core's DP quadratic cost dominates. `wasm-gc` and `js` use scalar paths for `simd=true`.
+
 ## License
 
 MIT. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

@@ -203,11 +203,16 @@ revalidate APIs, fallbacks, and benchmark assumptions after toolchain changes.
   validator. Check unique names, exact workloads/variants/offsets, finite timings,
   valid ranges, and sample metadata; a correct count can still hide substituted cases.
   Do not reuse CRC32's case count or report layout for a new module.
-- Publish only one complete CI snapshot: same source commit, repository, run,
-  attempt, dependencies, and the full declared OS/backend matrix (currently
-  three systems by four backends).
-  Reject partial uploads and mixtures from different runs or rerun attempts.
-  Keep local measurements explicitly labeled as local.
+- Publish only one complete CI snapshot per module: same source commit,
+  repository, run, attempt, dependencies, and the full declared OS/backend matrix
+  (currently three systems by four backends) across that module's three OS
+  records in `BENCHMARK-DATA.json` (enforced by `validate_snapshot`). Reject
+  partial uploads and mixtures from different runs or rerun attempts within a
+  module snapshot. Manual Benchmarks dispatch accepts `scope` (one library or
+  `all`) or optional comma-separated `libraries`; `measure` runs Linux/Windows
+  in parallel and `measure_macos` caps macOS admission with `max-parallel: 2`
+  so hosted macOS jobs do not sit deep in runner queues. Keep local measurements
+  explicitly labeled as local.
 - Keep `BENCHMARK.md` concise: key findings, representative comparison tables,
   API/adaptation costs, and runner context. Mark CV >= 5% as possible noise;
   a bold best mean does not establish statistical significance.

@@ -265,6 +265,36 @@ published. Structurally, this port runs bulk stripe loops directly over
 dispatch, and takes `BytesView` without the owned `Bytes` materialization that
 the `tonyfettes` API requires.
 
+## Performance summary (CI snapshot)
+
+Measured on GitHub-hosted CI runners on three OSes and four backends (60 cases per backend,
+720 measurements, attempt 1 on source commit `e5dcc96`). See [BENCHMARK.md](BENCHMARK.md)
+and `BENCHMARK-DATA.json` for all tables, run URLs, and unrounded statistics.
+
+**Important SIMD finding — vector stripes are disabled by measured policy:**
+`SIMD/scalar` is **~1.0x on every backend** because default dispatch intentionally runs the
+four-lane scalar unrolled kernel even when `simd=true` (`vector_stripes_enabled = false`).
+The `V128` `i32x4` and dual-`i64x2` stripe kernels are implemented and parity-tested, but on
+x86 SSE2 `i32x4` multiplication expands to `pmuludq` sequences and there is no native
+`i64x2` multiply (Wasm SIMD128 also lacks `i64x2.mul`); vector rotates use variable-count
+shifts and four lanes serialize into one/two dependency chains. Four scalar `imul`/`ror`
+chains overlap through instruction-level parallelism and measured **~1.3x (XXH32) to
+~1.8–2x (XXH64) faster** than the vector stripe kernels, so enabling them would reduce
+performance. `xxhash` records this explicitly as a case where 128-bit portable SIMD does
+not accelerate XXH32/XXH64 compared with well-unrolled scalar code.
+
+**Comparison with existing MoonBit packages:**
+- Against `mooncrypt` (`sum/xxhash`), tight scalar-stripe loops over borrowed `BytesView`
+  beat `mooncrypt`'s per-stripe buffer copy/dispatch by wide margins on `xxh32` bulk
+  (`best-ours` medians ~10x native, ~19x `wasm`, ~3.6x `wasm-gc`, ~49x `js` at 1 MiB, with
+  cross-environment spread shown in `BENCHMARK.md`).
+- On `xxh64` 1 MiB `best-ours` medians are ~1.3–1.8x over the fastest comparison label.
+  Note `tonyfettes` (`xxh64` one-shot) takes owned `Bytes`, so its adapter's `to_owned()`
+  materialization stays inside timing by design; `mooncrypt` and ours read `BytesView`
+  directly without timed copying.
+- Streaming with tiny 31-byte chunks is dominated by per-chunk state handling rather than
+  bulk stripe throughput.
+
 ## License and attribution
 
 Original MoonBit port contributions are licensed under the MIT License
