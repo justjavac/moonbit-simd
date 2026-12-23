@@ -66,8 +66,8 @@ fn affected(
 }
 
 ///|
-/// Expands selected libraries into independent OS jobs while keeping four backends sequential.
-fn matrix(libraries : ArrayView[String]) -> Json {
+/// Expands selected libraries into OS jobs filtered by `macos` selector (all when `None`).
+fn matrix_filter(libraries : ArrayView[String], macos : Bool?) -> Json {
   let jobs : Array[Json] = []
   for name in libraries {
     for
@@ -76,10 +76,23 @@ fn matrix(libraries : ArrayView[String]) -> Json {
         ("macos-latest", "macos"),
         ("windows-latest", "windows"),
       ] {
-      jobs.push({ "library": name, "os": os, "flag": flag })
+      let keep = match macos {
+        None => true
+        Some(true) => flag == "macos"
+        Some(false) => flag != "macos"
+      }
+      if keep {
+        jobs.push({ "library": name, "os": os, "flag": flag })
+      }
     }
   }
   { "include": Json(jobs) }
+}
+
+///|
+/// Expands selected libraries into independent OS jobs while keeping four backends sequential.
+fn matrix(libraries : ArrayView[String]) -> Json {
+  matrix_filter(libraries, None)
 }
 
 ///|
@@ -158,6 +171,23 @@ fn self_test() -> Unit raise {
     "crc32", "string",
   ])
   assert_eq(parse_library_list(libraries, " , "), [])
+  guard matrix_filter(libraries, Some(true)) is { "include": Array(mjobs), .. } else {
+    fail("Missing macos matrix")
+  }
+  assert_eq(mjobs.length(), libraries.length())
+  for j in mjobs {
+    guard j is { "flag": String("macos"), .. } else {
+      fail("macos matrix must only contain macos jobs")
+    }
+  }
+  guard matrix_filter(libraries, Some(false)) is { "include": Array(ojobs), .. } else {
+    fail("Missing other matrix")
+  }
+  assert_eq(ojobs.length(), 2 * libraries.length())
+  for j in ojobs {
+    guard j is { "flag": String("macos"), .. } else { continue }
+    fail("other matrix must not contain macos jobs")
+  }
   println("Benchmark matrix self-test passed")
 }
 
@@ -248,12 +278,18 @@ async fn main {
   let value = matrix(selected).stringify()
   let output_file = @env.get_env_var("GITHUB_OUTPUT").unwrap_or("")
   if output_file != "" {
+    let other_value = matrix_filter(selected, Some(false)).stringify()
+    let macos_value = matrix_filter(selected, Some(true)).stringify()
     let previous = @fs.read_text(output_file) catch { _ => "" }
     @fs.write_text(
       output_file,
       previous +
       "matrix=" +
       value +
+      "\nother_matrix=" +
+      other_value +
+      "\nmacos_matrix=" +
+      macos_value +
       "\nhas_work=" +
       (!selected.is_empty()).to_string() +
       "\n",
