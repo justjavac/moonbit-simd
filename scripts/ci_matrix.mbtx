@@ -96,7 +96,7 @@ fn matrix(libraries : ArrayView[String]) -> Json {
     for
       (os, flag) in [
         ("ubuntu-latest", "linux"),
-        ("macos-15", "macos"),
+        ("macos-latest", "macos"),
         ("windows-latest", "windows"),
       ] {
       jobs.push({
