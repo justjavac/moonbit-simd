@@ -5,6 +5,12 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      modules:
+        description: Optional comma-separated workspace module names to test (empty runs all)
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -40,6 +46,7 @@ jobs:
         env:
           CI_EVENT: ${{ github.event_name }}
           CI_BASE: ${{ github.event.before || github.event.pull_request.base.sha }}
+          CI_MODULES: ${{ inputs.modules || '' }}
         run: moon run scripts/ci_matrix.mbtx
 
   test:

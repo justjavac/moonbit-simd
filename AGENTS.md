@@ -234,7 +234,9 @@ revalidate APIs, fallbacks, and benchmark assumptions after toolchain changes.
   with `--enable-coverage`. Per-module CI passes `matrix.package_paths` (root
   package plus owned workspace subpackages such as `memchr/memmem`, not nested
   `moon.mod` modules) to `moon check`/`info`/`fmt`/`test`; directory filters like
-  `./memchr` alone skip subpackage tests and their `.trace.source` files. Use
+  `./memchr` alone skip subpackage tests and their `.trace.source` files.
+  Manual CI dispatch accepts optional `modules` (comma-separated names) to run
+  just those modules without `Shared checks`. Use
   `scripts/coverage_report.mbtx` to export filtered native Cobertura reports,
   matching the current CI workflow.
 - For the JavaScript string kernel, CI also runs instrumented tests in

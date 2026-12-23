@@ -112,6 +112,23 @@ fn matrix(libraries : ArrayView[String]) -> Json {
 }
 
 ///|
+/// Parses a comma-separated module list into unique known modules in workspace order.
+fn parse_module_list(
+  libraries : ArrayView[String],
+  raw : String,
+) -> Array[String] raise {
+  let selected : Map[String, Unit] = Map([])
+  for token in raw.split(",") {
+    let name = token.trim().to_owned()
+    if name != "" {
+      guard libraries.contains(name) else { fail("Unknown CI module: " + name) }
+      selected[name] = ()
+    }
+  }
+  libraries.filter(name => selected.contains(name))
+}
+
+///|
 /// Checks path routing, workspace edits, documentation exclusions, and matrix isolation.
 fn self_test() -> Unit raise {
   let libraries = ["crc32", "url", "pinyin", "string"]
@@ -166,6 +183,10 @@ fn self_test() -> Unit raise {
         "bench_paths": "memchr",
       } : Json),
   )
+  assert_eq(parse_module_list(libraries, "string, pinyin , string"), [
+    "pinyin", "string",
+  ])
+  assert_eq(parse_module_list(libraries, " , "), [])
   println("CI matrix self-test passed")
 }
 
@@ -180,7 +201,16 @@ async fn main {
   let libraries = workspace_libraries()
   let event = @env.get_env_var("CI_EVENT").unwrap_or("push")
   let (selected, shared) = if event == "workflow_dispatch" {
-    (libraries, true)
+    let mod_list = @env.get_env_var("CI_MODULES").unwrap_or("")
+    if mod_list.trim() != "" {
+      let parsed = parse_module_list(libraries, mod_list)
+      guard !parsed.is_empty() else {
+        fail("CI_MODULES must name at least one module")
+      }
+      (parsed, false)
+    } else {
+      (libraries, true)
+    }
   } else {
     let base = @env.get_env_var("CI_BASE").unwrap_or("")
     let first_push = base == "" || base.all(char => char == '0')
