@@ -1,21 +1,25 @@
 ///|
-/// Reinterprets a `UninitializedArray[UInt16]` buffer as a `FixedArray[UInt16]`
-/// without copying. Exact same-element-type compiler identity used by
-/// `core/builtin/stringbuilder_buffer.mbt` (`unsafe_uint16_buffer_as_fixedarray`).
-/// Callers must only read indices that have already been written.
+/// Reinterprets an uninitialized `Byte` buffer as `FixedArray[Byte]` with
+/// `%identity` (same element type `Byte`, matching core `buffer_to_fixedarray`
+/// in `core/builtin/bytes_unsafe.mbt`). Callers write bytes before reading them.
 #cfg(not(target="js"))
-fn u16_uninit_as_fixed(
-  buffer : UninitializedArray[UInt16],
-) -> FixedArray[UInt16] = "%identity"
+fn u8_uninit_as_fixed(buffer : UninitializedArray[Byte]) -> FixedArray[Byte] = "%identity"
 
 ///|
-/// Transfers ownership of a freshly allocated exact-length `FixedArray[UInt16]`
-/// to a new `String` of UTF-16 code units. Compiler intrinsic used by
-/// `core/encoding/utf8` (`decode_nonjs.mbt`) and `core/builtin/to_string.mbt`.
-/// `buffer` must be freshly owned, never retained or mutated afterwards, and
-/// fully initialized over its entire length.
+/// Writes one UTF-16 code unit as two little-endian bytes at byte offset
+/// `byte_dst` in `out` (`FixedArray[Byte]`, native byte storage compatible with
+/// `@simd.v128_store` and `Bytes::to_unchecked_string`, as in `core/encoding/utf16`
+/// and `core/encoding/hex` SIMD encoders).
 #cfg(not(target="js"))
-fn u16_fixed_to_string(buffer : FixedArray[UInt16]) -> String = "%string.unsafe_from_uint16_fixedarray"
+#inline
+fn write_u16le_unit(
+  out : FixedArray[Byte],
+  byte_dst : Int32,
+  value : UInt16,
+) -> Unit {
+  out.unsafe_set(byte_dst, (value & 0xFF).to_byte())
+  out.unsafe_set(byte_dst + 1, (value >> 8).to_byte())
+}
 
 ///|
 #inline(never)
@@ -31,7 +35,7 @@ fn raise_str_unescape(e : UnescapeError) -> String raise UnescapeError {
 
 ///|
 /// Decodes one escape at view-relative backslash `bs` into UTF-16 code units in
-/// `out` starting at element `dst` (non-JS direct-UTF-16 pipeline).
+/// `out` starting at code-unit slot `dst` (byte offset `dst * 2`).
 ///
 /// Escape rules match upstream `stringparsing.h` `escape_map` and
 /// `handle_unicode_codepoint` (`allow_replacement=false`) and core `@json.parse`
@@ -50,7 +54,7 @@ fn raise_str_unescape(e : UnescapeError) -> String raise UnescapeError {
 fn decode_escape_u16(
   input : BytesView,
   bs : Int32,
-  out : FixedArray[UInt16],
+  out : FixedArray[Byte],
   dst : Int32,
 ) -> UInt64 raise UnescapeError {
   let n = input.length()
@@ -63,7 +67,7 @@ fn decode_escape_u16(
     if mapped == 0 {
       return raise_u64_unescape(UnescapeError::InvalidEscape(bs))
     }
-    out.unsafe_set(dst, mapped.to_uint16())
+    write_u16le_unit(out, dst * 2, mapped.to_uint16())
     return ((bs + 2).to_uint64() << 32) | 1UL
   }
   let h = if n - bs >= 6 {
@@ -98,14 +102,14 @@ fn decode_escape_u16(
     if h2 < 0xDC00U || h2 > 0xDFFFU {
       return raise_u64_unescape(UnescapeError::InvalidSurrogate(bs))
     }
-    out.unsafe_set(dst, h.to_uint16())
-    out.unsafe_set(dst + 1, h2.to_uint16())
+    write_u16le_unit(out, dst * 2, h.to_uint16())
+    write_u16le_unit(out, dst * 2 + 2, h2.to_uint16())
     return ((bs + 12).to_uint64() << 32) | 2UL
   }
   if h >= 0xDC00U && h <= 0xDFFFU {
     return raise_u64_unescape(UnescapeError::InvalidSurrogate(bs))
   }
-  out.unsafe_set(dst, h.to_uint16())
+  write_u16le_unit(out, dst * 2, h.to_uint16())
   ((bs + 6).to_uint64() << 32) | 1UL
 }
 
@@ -119,8 +123,8 @@ fn decode_escape_u16(
 /// `80..BF`). Continuation bytes (`0x80..0xBF`) can never be `"` (`0x22`), `\`
 /// (`0x5C`), or `< 0x20` control bytes, so a valid sequence never crosses the
 /// closing quote or an escape; bounds `idx + need <= input.length()` keep every
-/// `unsafe_get` inside the view. Writes 1 `UInt16` for 2- and 3-byte sequences
-/// and 2 `UInt16` code units for 4-byte astral sequences.
+/// `unsafe_get` inside the view. Writes 1 code unit for 2- and 3-byte sequences
+/// and 2 UTF-16LE code units for 4-byte astral sequences.
 ///
 /// Returns packed `UInt64`: high 32 bits = view-relative next input position,
 /// bit `31` of low word = malformed flag (`0` valid), bits `0..2` = UTF-16 code
@@ -131,7 +135,7 @@ fn decode_escape_u16(
 fn decode_raw_utf8_u16(
   input : BytesView,
   pos : Int32,
-  out : FixedArray[UInt16],
+  out : FixedArray[Byte],
   dst : Int32,
 ) -> UInt64 {
   let n = input.length()
@@ -143,7 +147,11 @@ fn decode_raw_utf8_u16(
     if pos + 2 <= n {
       let b1 = source.unsafe_get(p + 1).to_int()
       if b1 >= 0x80 && b1 <= 0xBF {
-        out.unsafe_set(dst, (((b0 & 0x1F) << 6) | (b1 & 0x3F)).to_uint16())
+        write_u16le_unit(
+          out,
+          dst * 2,
+          (((b0 & 0x1F) << 6) | (b1 & 0x3F)).to_uint16(),
+        )
         return ((pos + 2).to_uint64() << 32) | 1UL
       }
     }
@@ -160,7 +168,7 @@ fn decode_raw_utf8_u16(
       }
       if ok1 && b2 >= 0x80 && b2 <= 0xBF {
         let cp = ((b0 & 0x0F) << 12) | ((b1 & 0x3F) << 6) | (b2 & 0x3F)
-        out.unsafe_set(dst, cp.to_uint16())
+        write_u16le_unit(out, dst * 2, cp.to_uint16())
         return ((pos + 3).to_uint64() << 32) | 1UL
       }
     }
@@ -182,32 +190,30 @@ fn decode_raw_utf8_u16(
           ((b2 & 0x3F) << 6) |
           (b3 & 0x3F)
         let c = cp - 0x10000
-        out.unsafe_set(dst, (0xD800 + (c >> 10)).to_uint16())
-        out.unsafe_set(dst + 1, (0xDC00 + (c & 0x3FF)).to_uint16())
+        write_u16le_unit(out, dst * 2, (0xD800 + (c >> 10)).to_uint16())
+        write_u16le_unit(out, dst * 2 + 2, (0xDC00 + (c & 0x3FF)).to_uint16())
         return ((pos + 4).to_uint64() << 32) | 2UL
       }
     }
   }
-  out.unsafe_set(dst, 0xFFFD)
+  write_u16le_unit(out, dst * 2, 0xFFFD)
   ((pos + 1).to_uint64() << 32) | 0x80000001UL
 }
 
 ///|
 /// Finishes non-JS direct-UTF-16 `unescape` after unescaped closing quote at
-/// view-relative `close_quote` with `out[0..<out_len]` UTF-16 code units written
-/// into `src_uninit` (viewed as `out` by caller).
+/// view-relative `close_quote` with `out[0..<out_len*2]` UTF-16LE bytes written
+/// into byte buffer `out` (`out_len` code units).
 ///
 /// Error order matches the documented contract: trailing non-whitespace bytes
 /// raise `TrailingCharacters(t)` first; then recorded first malformed UTF-8
-/// input offset (`bad_pos >= 0`) raises `InvalidUtf8(bad_pos)`; otherwise copies
-/// the `out_len` initialized `UInt16` code units once into a fresh exact-size
-/// `UninitializedArray[UInt16]` via `UninitializedArray::make_and_blit`
-/// (`%fixedarray.make_with_blit` native block copy) and wraps it with
-/// `u16_fixed_to_string` (the same `StringBuilder::to_string` mechanism core
+/// input offset (`bad_pos >= 0`) raises `InvalidUtf8(bad_pos)`; otherwise
+/// converts `out[0..<out_len*2]` UTF-16LE bytes via `Bytes::to_unchecked_string`
+/// into a fresh exact-size `String` (the same conversion core `utf16` decode
 /// uses). Returned `String` has independent storage; nothing is retained.
 fn finish_unescape_u16(
   input : BytesView,
-  src_uninit : UninitializedArray[UInt16],
+  out : FixedArray[Byte],
   out_len : Int32,
   bad_pos : Int32,
   close_quote : Int32,
@@ -220,26 +226,22 @@ fn finish_unescape_u16(
   if bad_pos >= 0 {
     return raise_str_unescape(UnescapeError::InvalidUtf8(bad_pos))
   }
-  let dst_uninit = UninitializedArray::make_and_blit(
-    src_uninit,
-    allocate_len=out_len,
-    len=out_len,
-  )
-  u16_fixed_to_string(u16_uninit_as_fixed(dst_uninit))
+  out.unsafe_reinterpret_as_bytes().to_unchecked_string(len=out_len * 2)
 }
 
 ///|
 /// Scalar direct-UTF-16 `unescape` kernel for `native`, `wasm`, and `wasm-gc`
 /// (`simd=false` path on `native`/`wasm`, and all `simd` values on `wasm-gc`).
 ///
-/// Uses one `UninitializedArray[UInt16]` buffer of capacity `input.length() -
-/// content_start` UTF-16 code units (always an upper bound: plain ASCII byte
-/// 1->1, 2- and 3-byte UTF-8 2/3->1, 4-byte UTF-8 4->2, `\uXXXX` 6->1, surrogate
-/// pair 12->2, simple escape 2->1 code units). No intermediate byte buffer and
-/// no UTF-8 re-decode pass — output `String` is assembled directly in UTF-16.
-/// Calls `decode_escape_u16`, `decode_raw_utf8_u16`, and `finish_unescape_u16`
-/// shared with `unescape_simd` so `simd=true` and `simd=false` produce identical
-/// results and identical errors at identical offsets.
+/// Uses one uninitialized `Byte` backing buffer (viewed as `FixedArray[Byte]`)
+/// of `2 * (input.length() - content_start)` bytes
+/// (always an upper bound in UTF-16LE byte length: plain ASCII 1 byte -> 2
+/// bytes, 2/3-byte UTF-8 -> 2 bytes, 4-byte UTF-8 -> 4 bytes, `\uXXXX` -> 2 bytes,
+/// surrogate pair 12 bytes -> 4 bytes, simple escape -> 2 bytes). No intermediate
+/// `String` allocation and no UTF-8 re-decode pass — output `String` is assembled
+/// directly from UTF-16LE bytes. Calls `decode_escape_u16`, `decode_raw_utf8_u16`,
+/// and `finish_unescape_u16` shared with `unescape_simd` so `simd=true` and
+/// `simd=false` produce identical results and identical errors at identical offsets.
 fn unescape_u16_scalar(input : BytesView) -> String raise UnescapeError {
   let n = input.length()
   let source = input.data()
@@ -249,17 +251,19 @@ fn unescape_u16_scalar(input : BytesView) -> String raise UnescapeError {
     return raise_str_unescape(UnescapeError::NotStringLiteral)
   }
   let content_start = open_pos + 1
-  let src_uninit : UninitializedArray[UInt16] = UninitializedArray::make(
-    n - content_start,
+  if n - content_start > 0x3FFF_FFFF {
+    abort("jsonscan.unescape: input exceeds maximum string size")
+  }
+  let out = u8_uninit_as_fixed(
+    UninitializedArray::make((n - content_start) * 2),
   )
-  let out = u16_uninit_as_fixed(src_uninit)
   let mut pos = content_start
   let mut dst = 0
   let mut bad_pos = -1
   while pos < n {
     let b = source.unsafe_get(base + pos)
     if b == b'"' {
-      return finish_unescape_u16(input, src_uninit, dst, bad_pos, pos, false)
+      return finish_unescape_u16(input, out, dst, bad_pos, pos, false)
     } else if b == b'\\' {
       let r = decode_escape_u16(input, pos, out, dst)
       pos = (r >> 32).to_int()
@@ -267,7 +271,7 @@ fn unescape_u16_scalar(input : BytesView) -> String raise UnescapeError {
     } else if b < b'\x20' {
       return raise_str_unescape(UnescapeError::InvalidControlChar(pos))
     } else if b < b'\x80' {
-      out.unsafe_set(dst, b.to_uint16())
+      write_u16le_unit(out, dst * 2, b.to_uint16())
       pos += 1
       dst += 1
     } else {

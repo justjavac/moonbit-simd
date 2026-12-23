@@ -154,19 +154,20 @@ pub fn skip_whitespace(
 /// Identical errors and offsets are raised for `simd=true` and `simd=false`.
 ///
 /// Allocation and SIMD behavior:
-/// - Non-JS (`native`, `wasm`, `wasm-gc`): decodes directly to UTF-16 code units
-///   in one `UninitializedArray[UInt16]` buffer of capacity
-///   `input.length() - content_start` code units (UTF-16 code-unit count is
-///   always `<=` consumed input byte count, so zero reallocations). One native
-///   block copy (`UninitializedArray::make_and_blit`) produces the exact-length
-///   buffer wrapped by the compiler `String` intrinsic (no intermediate byte
-///   buffer, no second UTF-8 decode pass, independent owned `String`). On `js`:
+/// - Non-JS (`native`, `wasm`, `wasm-gc`): decodes directly into UTF-16LE bytes
+///   in one uninitialized `Byte` buffer (`FixedArray[Byte]` view) of capacity
+///   `2 * (input.length() - content_start)` bytes (UTF-16 code-unit count is
+///   always `<=` consumed input byte count, so zero reallocations). At the closing
+///   quote, `Bytes::to_unchecked_string` copies the exact `out_len * 2` UTF-16LE
+///   bytes into one exact-length `String` (no intermediate `String`, no second
+///   UTF-8 decode pass, independent owned `String`). On `js`:
 ///   one byte buffer of capacity `input.length() - content_start` plus one
 ///   `@utf8.decode` (`TextDecoder`) conversion.
 /// - `native` and `wasm` with `simd=true`: 16-byte vector runs of plain ASCII
 ///   (`"`, `\`, `< 0x20` and `>= 0x80` all absent via `special_mask16` +
 ///   `i8x16_bitmask`) are widened with `i16x8_extend_low/high_i8x16_u` and stored
-///   into the UTF-16 buffer via `@simd.v128_store` at byte offsets `dst * 2`;
+///   via `@simd.v128_store` 16-byte vector stores at byte offsets `dst * 2` and
+///   `dst * 2 + 16` into that `FixedArray[Byte]` UTF-16LE buffer;
 ///   adjacent backslash escapes decode in a scalar inner loop, and `< 16` tail
 ///   bytes run scalarly.
 /// - `native` and `wasm` with `simd=false`, and `wasm-gc` for any `simd`: scalar

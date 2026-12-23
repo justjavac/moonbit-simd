@@ -52,13 +52,14 @@ stage 1 and stage 2 string parsing. Production code is pure MoonBit using
 - **Unpadded views, tight output allocation.** Upstream requires `SIMDJSON_PADDING`
   readable bytes past the input and writes speculative 32-byte stores. Here every
   vector load satisfies `offset + 16 <= view.length()`, and every 16-unit
-  `v128_store` into the UTF-16 output buffer is proven to stay inside its
-  preallocated element capacity (`dst + 16 <= input.length() - content_start`
-  whenever `pos + 16 <= input.length()`). Pure MoonBit compiler intrinsics
-  (`"%identity"` between same-element `UninitializedArray`/`FixedArray`, and
-  `"%string.unsafe_from_uint16_fixedarray"` on non-JS — the exact intrinsics
-  `core` `StringBuilder::to_string` and `decode_nonjs.mbt` use) construct the
-  final `String` without C/FFI or stubs.
+  `@simd.v128_store` store into the UTF-16LE byte output buffer is proven to stay
+  inside its preallocated byte capacity (`dst + 16 <= input.length() - content_start`
+  whenever `pos + 16 <= input.length()`, with `2 * (input.length() - content_start)`
+  allocated bytes). Pure MoonBit facilities (same-element `Byte` buffer identity
+  from `UninitializedArray[Byte]` to `FixedArray[Byte]` as in core `buffer_to_fixedarray`,
+  plus `Bytes::to_unchecked_string(len=out_len * 2)` on non-JS — the exact buffer
+  and conversion path `core` `encoding/utf16` and `encoding/hex` SIMD encoders use)
+  construct the final `String` without C/FFI, stubs, or cross-element pointer casts.
 
 ## Installation and import
 
@@ -250,7 +251,7 @@ build target (`#cfg` / `moon.pkg` `targets` map) and `simd~`:
 
 | Backend | `structural_positions` `simd=true` | `skip_whitespace` `simd=true` | `unescape` `simd=true` | `simd=false` (all backends) |
 | --- | --- | --- | --- | --- |
-| `native` (SSE2 baseline MSVC/x86) | 64-byte blocks: four `V128` loads per block, exact `i8x16_eq` + `or_` + `i8x16_bitmask` structural mask (no swizzle/shuffle scalar loops, no unsigned `lt_u`/`gt_u`), scalar `UInt64` escape/prefix-XOR math, `ctz` index extraction into `FixedArray[Int32]` staging buffer + one `make_and_blit` copy into result `Array[Int32]`; `< 64` byte scalar tail | 16-byte `eq`/`or_`/`bitmask` blocks (`pmovmskb`), `ctz` of non-whitespace mask; `< 16` byte scalar tail | Direct UTF-16 code-unit output into `UninitializedArray[UInt16]` (`u16_uninit_as_fixed` view): 16-byte plain-ASCII runs (`special_mask16` + high-bit `bitmask` both zero) widened via `i16x8_extend_low/high` + two `@simd.v128_store` (`_mm_storeu_si128`) stores; partial runs store `k` prefix (`bad != 0` so `k` in `0..15`); adjacent-escape inner loop; scalar UTF-8-to-UTF-16 decode with `bad_pos` recording; `< 16` byte scalar tail | Scalar direct-UTF-16 loop `unescape_u16_scalar` (table `escape_map` + direct `UInt16` writes) on all lengths |
+| `native` (SSE2 baseline MSVC/x86) | 64-byte blocks: four `V128` loads per block, exact `i8x16_eq` + `or_` + `i8x16_bitmask` structural mask (no swizzle/shuffle scalar loops, no unsigned `lt_u`/`gt_u`), scalar `UInt64` escape/prefix-XOR math, `ctz` index extraction into `FixedArray[Int32]` staging buffer + one `make_and_blit` copy into result `Array[Int32]`; `< 64` byte scalar tail | 16-byte `eq`/`or_`/`bitmask` blocks (`pmovmskb`), `ctz` of non-whitespace mask; `< 16` byte scalar tail | Direct UTF-16LE byte output into an uninitialized `Byte` buffer (`FixedArray[Byte]` view): 16-byte plain-ASCII runs (`special_mask16` + high-bit `bitmask` both zero) widened via `i16x8_extend_low/high` + two `@simd.v128_store` (`_mm_storeu_si128`) vector stores at byte offsets `dst * 2` and `dst * 2 + 16`; partial runs store `k` prefix (`bad != 0` so `k` in `0..15`); adjacent-escape inner loop; scalar UTF-8-to-UTF-16LE decode with `bad_pos` recording; `< 16` byte scalar tail; finish via `Bytes::to_unchecked_string` | Scalar direct-UTF-16LE loop `unescape_u16_scalar` (table `escape_map` + `write_u16le_unit` byte writes) on all lengths |
 | `wasm` (linear-memory Wasm SIMD) | 64-byte blocks: native Wasm `i8x16.swizzle` `op_table` classifier (`0x0F` masked + `> 0x1F` guard) for structurals, `i8x16.eq` + `i8x16.bitmask` for quotes/backslashes; `FixedArray` staging buffer + one copy; `< 64` byte scalar tail | 16-byte native Wasm swizzle `whitespace_table` + `eq` + `bitmask`; `< 16` byte scalar tail | Same direct-UTF-16 structure with native Wasm SIMD (`i8x16.swizzle`/`i8x16.lt_u`/`i8x16.eq` + `i8x16.bitmask` masks, `i16x8` widen + native `v128.store`); `< 16` byte scalar tail | Scalar direct-UTF-16 loop `unescape_u16_scalar` on all lengths |
 | `wasm-gc` | Scalar byte loop (`simd` ignored) | Scalar byte loop (`simd` ignored) | Scalar direct-UTF-16 loop `unescape_u16_scalar` (`simd` ignored) + one `UninitializedArray` block copy + `String` wrap | Scalar direct-UTF-16 loop `unescape_u16_scalar` |
 | `js` | Scalar byte loop (`simd` ignored) | Scalar byte loop (`simd` ignored) | Scalar byte loop (`simd` ignored) into `FixedArray[Byte]` + one `@utf8.decode` (`TextDecoder`) + `find_malformed_utf8`/`input_offset_of_output_byte` on error | Scalar byte loop `unescape_scalar` + `@utf8.decode` |

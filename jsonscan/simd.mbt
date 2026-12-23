@@ -15,17 +15,6 @@ const ODD_BITS : UInt64 = 0xAAAA_AAAA_AAAA_AAAAUL
 fn i32_uninit_as_fixed(buffer : UninitializedArray[Int32]) -> FixedArray[Int32] = "%identity"
 
 ///|
-/// Byte view over a `UninitializedArray[UInt16]` buffer used ONLY as the
-/// destination pointer of `@simd.v128_store` (`%v128.v128_store` lowers to a
-/// direct 16-byte store intrinsic that never reads `.length()`). Offsets passed
-/// to `v128_store` are byte offsets (`dst_u16_index * 2`). On little-endian
-/// `native`/`wasm` targets two consecutive `i16x8` vector stores write exact
-/// UTF-16LE code units into the `UInt16` array. Callers bound `dst + 16` within
-/// the `UInt16` element capacity.
-#cfg(any(target="native", target="wasm"))
-fn u16_uninit_as_bytes(buffer : UninitializedArray[UInt16]) -> FixedArray[Byte] = "%identity"
-
-///|
 /// Cold buffer growth helper for structural index collection (`#inline(never)`
 /// so growth loops stay out of the 64-byte block scan loop). Allocates a fresh
 /// uninitialized `new_cap`-element buffer, copies `old[0..<count]` scalarly
@@ -266,28 +255,31 @@ fn skip_whitespace_simd(data : BytesView, s : Int32) -> Int32 {
 }
 
 ///|
-/// Vector `unescape` kernel for `native` and `wasm` writing directly into UTF-16
-/// code units on `native`/`wasm` (non-JS `String` storage layout).
+/// Vector `unescape` kernel for `native` and `wasm` writing UTF-16LE code units
+/// directly into an uninitialized `Byte` backing buffer (viewed as `FixedArray[Byte]`).
 ///
-/// Allocates one `UninitializedArray[UInt16]` buffer of capacity `n -
-/// content_start` code units (never exceeded: unescaped UTF-16 output always has
-/// `<=` code units than consumed input bytes). Scans 16-byte chunks with
-/// `special_mask16` (`"` , `\`, `< 0x20`) combined with `i8x16_bitmask(v)` (high
-/// bit of each byte = `>= 0x80`): lanes clear in both masks are pure printable
-/// ASCII non-special bytes. All-16 plain runs widen via `i16x8_extend_low/high_i8x16_u`
-/// (`punpcklbw`/`punpckhbw` on SSE2, `extend` on Wasm) and store 16 `UInt16` code
-/// units with two `@simd.v128_store` 16-byte stores at byte offsets `dst * 2` and
-/// `dst * 2 + 16`. Partial plain prefixes (`k = bad.ctz()`, with `bad != 0` so
-/// `k` is always in `0..15`) store the same 16 scratch units and advance `dst`
-/// and `pos` by `k` only (bytes past `dst + k` are inside capacity and overwritten
-/// or excluded from `out_len`). Backslash runs at `pos` decode in a tight scalar
-/// inner loop of adjacent escapes (upstream `parse_string` escape clustering).
-/// Escapes (`decode_escape_u16`), raw UTF-8 validation (`decode_raw_utf8_u16`),
-/// and closing-quote handling (`finish_unescape_u16`) are shared with
-/// `unescape_u16_scalar`, giving identical outputs and errors for `simd=true`
-/// and `simd=false`. Store capacity proof: `dst <= pos - content_start` and
-/// `n - pos >= 16` imply `dst + 16 <= n - content_start` (buffer capacity in
-/// `UInt16` units), so every 16-unit store stays inside the allocation.
+/// Allocates one `UninitializedArray[Byte]` buffer of capacity `2 * (n -
+/// content_start)` bytes (`n - content_start <= 0x3FFF_FFFF` guarded; unescaped
+/// UTF-16 code-unit count is always `<=` consumed input byte count, and each code
+/// unit is 2 UTF-16LE bytes). Scans 16-byte chunks with `special_mask16` (`"`,
+/// `\`, `< 0x20`) combined with `i8x16_bitmask(v)` (high bit of each byte = `>= 0x80`):
+/// lanes clear in both masks are pure printable ASCII non-special bytes. All-16
+/// plain runs widen via `i16x8_extend_low/high_i8x16_u` (`punpcklbw`/`punpckhbw` on
+/// SSE2, `extend` on Wasm) and store 16 code units with two `@simd.v128_store`
+/// 16-byte vector stores at byte offsets `dst * 2` and `dst * 2 + 16` into the
+/// `FixedArray[Byte]` view (native element type `moonbit_bytes_t` matches
+/// `@simd.v128_store` exactly, so generated C needs no pointer casts). Partial
+/// plain prefixes (`k = bad.ctz()`, with `bad != 0` so `k` is always in `0..15`)
+/// store the same 16 scratch code units and advance `dst` and `pos` by `k` only
+/// (bytes past `2 * (dst + k)` are inside capacity and either overwritten by
+/// later contiguous writes or excluded from the final `out_len * 2` byte slice).
+/// Backslash runs at `pos` decode in a tight scalar inner loop of adjacent escapes
+/// (upstream `parse_string` escape clustering). Escapes (`decode_escape_u16`), raw
+/// UTF-8 validation (`decode_raw_utf8_u16`), and closing-quote handling
+/// (`finish_unescape_u16`) are shared with `unescape_u16_scalar`, giving identical
+/// outputs and errors for `simd=true` and `simd=false`. Store capacity proof:
+/// `dst <= pos - content_start` and `n - pos >= 16` imply `dst + 16 <= n - content_start`,
+/// so the two 16-byte stores stay inside the `2 * (n - content_start)`-byte allocation.
 #cfg(any(target="native", target="wasm"))
 fn unescape_simd(input : BytesView) -> String raise UnescapeError {
   let n = input.length()
@@ -298,11 +290,12 @@ fn unescape_simd(input : BytesView) -> String raise UnescapeError {
     return raise_str_unescape(UnescapeError::NotStringLiteral)
   }
   let content_start = open_pos + 1
-  let src_uninit : UninitializedArray[UInt16] = UninitializedArray::make(
-    n - content_start,
+  if n - content_start > 0x3FFF_FFFF {
+    abort("jsonscan.unescape: input exceeds maximum string size")
+  }
+  let out = u8_uninit_as_fixed(
+    UninitializedArray::make((n - content_start) * 2),
   )
-  let out = u16_uninit_as_fixed(src_uninit)
-  let out_bytes = u16_uninit_as_bytes(src_uninit)
   let mut pos = content_start
   let mut dst = 0
   let mut bad_pos = -1
@@ -312,30 +305,22 @@ fn unescape_simd(input : BytesView) -> String raise UnescapeError {
     let non_ascii = @simd.i8x16_bitmask(v)
     let bad = special | non_ascii
     if bad == 0 {
-      @simd.v128_store(out_bytes, dst * 2, @simd.i16x8_extend_low_i8x16_u(v))
-      @simd.v128_store(
-        out_bytes,
-        dst * 2 + 16,
-        @simd.i16x8_extend_high_i8x16_u(v),
-      )
+      @simd.v128_store(out, dst * 2, @simd.i16x8_extend_low_i8x16_u(v))
+      @simd.v128_store(out, dst * 2 + 16, @simd.i16x8_extend_high_i8x16_u(v))
       pos += 16
       dst += 16
       continue
     }
     let k = bad.ctz()
     if k > 0 {
-      @simd.v128_store(out_bytes, dst * 2, @simd.i16x8_extend_low_i8x16_u(v))
-      @simd.v128_store(
-        out_bytes,
-        dst * 2 + 16,
-        @simd.i16x8_extend_high_i8x16_u(v),
-      )
+      @simd.v128_store(out, dst * 2, @simd.i16x8_extend_low_i8x16_u(v))
+      @simd.v128_store(out, dst * 2 + 16, @simd.i16x8_extend_high_i8x16_u(v))
       pos += k
       dst += k
     }
     let b = source.unsafe_get(base + pos)
     if b == b'"' {
-      return finish_unescape_u16(input, src_uninit, dst, bad_pos, pos, true)
+      return finish_unescape_u16(input, out, dst, bad_pos, pos, true)
     } else if b == b'\\' {
       let r0 = decode_escape_u16(input, pos, out, dst)
       pos = (r0 >> 32).to_int()
@@ -359,7 +344,7 @@ fn unescape_simd(input : BytesView) -> String raise UnescapeError {
   while pos < n {
     let b = source.unsafe_get(base + pos)
     if b == b'"' {
-      return finish_unescape_u16(input, src_uninit, dst, bad_pos, pos, true)
+      return finish_unescape_u16(input, out, dst, bad_pos, pos, true)
     } else if b == b'\\' {
       let r = decode_escape_u16(input, pos, out, dst)
       pos = (r >> 32).to_int()
@@ -367,7 +352,7 @@ fn unescape_simd(input : BytesView) -> String raise UnescapeError {
     } else if b < b'\x20' {
       return raise_str_unescape(UnescapeError::InvalidControlChar(pos))
     } else if b < b'\x80' {
-      out.unsafe_set(dst, b.to_uint16())
+      write_u16le_unit(out, dst * 2, b.to_uint16())
       pos += 1
       dst += 1
     } else {

@@ -303,8 +303,11 @@ fn unpack_u16_r(r : UInt64) -> (Int32, Int32, Bool) {
 ///|
 #cfg(not(target="js"))
 test "wb non-js: decode_escape_u16 code units, packed cursor, and all error branches" {
+  fn u16_at(a : FixedArray[Byte], i : Int32) -> UInt16 {
+    (a[i * 2].to_int() | (a[i * 2 + 1].to_int() << 8)).to_uint16()
+  }
   fn run(inp : BytesView) -> WbU64Outcome {
-    let out : FixedArray[UInt16] = FixedArray::make(32, 0)
+    let out : FixedArray[Byte] = FixedArray::make(64, 0)
     try decode_escape_u16(inp, 0, out, 3) catch {
       e => WbU64Err(e)
     } noraise {
@@ -313,14 +316,14 @@ test "wb non-js: decode_escape_u16 code units, packed cursor, and all error bran
   }
   // Simple escape `\n` -> next_pos=2, 1 code unit `0x0A`.
   assert_eq(run(b"\\n"), WbU64Ok((2UL << 32) | 1UL))
-  let o1 : FixedArray[UInt16] = FixedArray::make(16, 0)
+  let o1 : FixedArray[Byte] = FixedArray::make(32, 0)
   assert_eq(decode_escape_u16(b"\\u0041", 0, o1, 2), (6UL << 32) | 1UL)
-  assert_eq(o1[2], 65)
+  assert_eq(u16_at(o1, 2), 65)
   assert_eq(decode_escape_u16(b"\\u0800", 0, o1, 2), (6UL << 32) | 1UL)
-  assert_eq(o1[2], 0x800)
+  assert_eq(u16_at(o1, 2), 0x800)
   assert_eq(decode_escape_u16(b"\\uD83D\\uDE00", 0, o1, 1), (12UL << 32) | 2UL)
-  assert_eq(o1[1], 0xD83D)
-  assert_eq(o1[2], 0xDE00)
+  assert_eq(u16_at(o1, 1), 0xD83D)
+  assert_eq(u16_at(o1, 2), 0xDE00)
   // Error branches exact.
   assert_eq(run(b"\\"), WbU64Err(UnescapeError::UnclosedString))
   assert_eq(run(b"\\x"), WbU64Err(UnescapeError::InvalidEscape(0)))
@@ -352,17 +355,20 @@ test "wb non-js: decode_raw_utf8_u16 valid, range-invalid, continuation-invalid,
     exp_u0 : Int32,
     exp_u1 : Int32,
   ) -> Unit raise {
+    fn u16_at(a : FixedArray[Byte], i : Int32) -> UInt16 {
+      (a[i * 2].to_int() | (a[i * 2 + 1].to_int() << 8)).to_uint16()
+    }
     let arr : Array[Byte] = codes.map(c => c.to_byte())
     let b = Bytes::from_array(arr)
-    let out : FixedArray[UInt16] = FixedArray::make(16, 0)
+    let out : FixedArray[Byte] = FixedArray::make(32, 0)
     let r = decode_raw_utf8_u16(b[:], 0, out, 2)
     let (next_p, cnt, bad) = unpack_u16_r(r)
     assert_eq(next_p, exp_next)
     assert_eq(cnt, exp_cnt)
     assert_eq(bad, exp_bad)
-    assert_eq(out[2].to_int(), exp_u0)
+    assert_eq(u16_at(out, 2).to_int(), exp_u0)
     if exp_cnt == 2 {
-      assert_eq(out[3].to_int(), exp_u1)
+      assert_eq(u16_at(out, 3).to_int(), exp_u1)
     }
   }
   // Valid 2-byte: U+00E9 = C3 A9 -> [0xE9], next=2, 1 unit.
@@ -420,11 +426,10 @@ test "wb non-js: decode_raw_utf8_u16 valid, range-invalid, continuation-invalid,
 #cfg(not(target="js"))
 test "wb non-js: finish_unescape_u16 direct and cold raise helpers" {
   let input = b"\"abc\"  "
-  let src : UninitializedArray[UInt16] = UninitializedArray::make(5)
-  let fa = u16_uninit_as_fixed(src)
-  fa.unsafe_set(0, 97)
-  fa.unsafe_set(1, 98)
-  fa.unsafe_set(2, 99)
+  let src : FixedArray[Byte] = FixedArray::make(10, 0)
+  write_u16le_unit(src, 0, 97)
+  write_u16le_unit(src, 2, 98)
+  write_u16le_unit(src, 4, 99)
   assert_eq(finish_unescape_u16(input, src, 3, -1, 4, true), "abc")
   assert_eq(finish_unescape_u16(input, src, 3, -1, 4, false), "abc")
   // Trailing characters and bad_pos errors via direct finish_unescape_u16.
