@@ -32,6 +32,11 @@ on:
           - jsonscan
           - transcode
           - hashbrown
+      libraries:
+        description: Optional comma-separated library names to measure (overrides scope)
+        type: string
+        required: false
+        default: ""
   push:
     branches: [main]
     paths:
@@ -76,6 +81,7 @@ jobs:
           BENCHMARK_EVENT: ${{ github.event_name }}
           BENCHMARK_BASE: ${{ github.event.before }}
           BENCHMARK_SCOPE: ${{ inputs.scope || 'all' }}
+          BENCHMARK_LIBRARIES: ${{ inputs.libraries || '' }}
         run: moon run scripts/benchmark_matrix.mbtx
 
   measure:

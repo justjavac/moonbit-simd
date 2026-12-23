@@ -83,6 +83,25 @@ fn matrix(libraries : ArrayView[String]) -> Json {
 }
 
 ///|
+/// Parses a comma-separated library list into unique known names in workspace order.
+fn parse_library_list(
+  libraries : ArrayView[String],
+  raw : String,
+) -> Array[String] raise {
+  let selected : Map[String, Unit] = Map([])
+  for token in raw.split(",") {
+    let name = token.trim().to_owned()
+    if name != "" {
+      guard libraries.contains(name) else {
+        fail("Unknown benchmark library: " + name)
+      }
+      selected[name] = ()
+    }
+  }
+  libraries.filter(name => selected.contains(name))
+}
+
+///|
 /// Checks path routing, documentation-only exclusions, shared sources, and matrix isolation.
 fn self_test() -> Unit raise {
   let libraries = [
@@ -135,6 +154,10 @@ fn self_test() -> Unit raise {
     jobs[0],
     ({ "library": "bytecount", "os": "ubuntu-latest", "flag": "linux" } : Json),
   )
+  assert_eq(parse_library_list(libraries, "string, crc32,string , ,"), [
+    "crc32", "string",
+  ])
+  assert_eq(parse_library_list(libraries, " , "), [])
   println("Benchmark matrix self-test passed")
 }
 
@@ -182,14 +205,23 @@ async fn main {
   let libraries = workspace_libraries()
   let event = @env.get_env_var("BENCHMARK_EVENT").unwrap_or("push")
   let selected = if event == "workflow_dispatch" {
-    let scope = @env.get_env_var("BENCHMARK_SCOPE").unwrap_or("all")
-    if scope == "all" {
-      libraries
-    } else {
-      guard libraries.contains(scope) else {
-        fail("Unknown benchmark library: " + scope)
+    let list = @env.get_env_var("BENCHMARK_LIBRARIES").unwrap_or("")
+    if list.trim() != "" {
+      let parsed = parse_library_list(libraries, list)
+      guard !parsed.is_empty() else {
+        fail("BENCHMARK_LIBRARIES must name at least one library")
       }
-      [scope]
+      parsed
+    } else {
+      let scope = @env.get_env_var("BENCHMARK_SCOPE").unwrap_or("all")
+      if scope == "all" {
+        libraries
+      } else {
+        guard libraries.contains(scope) else {
+          fail("Unknown benchmark library: " + scope)
+        }
+        [scope]
+      }
     }
   } else {
     let before = @env.get_env_var("BENCHMARK_BASE").unwrap_or("")
