@@ -1,0 +1,9 @@
+import {
+  "justjavac/csv",
+  "moonbitlang/core/encoding/csv" @core_csv,
+  "moonbitlang/core/encoding/utf8" @core_utf8,
+  "moonbitlang/core/bench",
+  "moonbitlang/core/env",
+} for "wbtest"
+
+supported_targets = "native + wasm + wasm-gc + js"

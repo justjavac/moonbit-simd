@@ -294,13 +294,28 @@ fn validate_backend(value : Json, package_dir : String) -> Unit raise {
       fail("Missing bytecount release command or UTC timestamps")
     }
   }
+  if is_port_module(package_dir) {
+    validate_port_inventory(package_dir, summaries)
+    let started = text(value, "started_at_utc")
+    let finished = text(value, "finished_at_utc")
+    guard text(value, "command") ==
+      "moon -C benchmarks bench --target \{backend} --release --no-parallelize -p justjavac/benchmarks/\{package_dir}" &&
+      started.length() == 20 &&
+      finished.length() == 20 &&
+      started.has_suffix("Z") &&
+      finished.has_suffix("Z") &&
+      started <= finished else {
+      fail("Missing port module release command or UTC timestamps")
+    }
+  }
   let names : Map[String, Unit] = Map([])
   for summary in summaries {
     let name = text(summary, "name")
     let _ = case_parts(summary)
     guard !names.contains(name) else { fail("Duplicate benchmark: \{name}") }
     names[name] = ()
-    if ["atoi", "wc", "bytecount", "string", "pinyin"].contains(package_dir) {
+    if ["atoi", "wc", "bytecount", "string", "pinyin"].contains(package_dir) ||
+      is_port_module(package_dir) {
       validate_distribution(summary)
     }
     if package_dir == "argminmax" {
@@ -787,6 +802,22 @@ fn validate_snapshot(records : Array[Json], package_dir : String) -> Unit raise 
   let canonical_cases : Map[String, Unit] = Map([])
   for record in records {
     let os = text(record, "os")
+    if is_port_module(package_dir) {
+      let spec = port_spec(package_dir)
+      validate_port_record(record, spec)
+      guard @string.parse_int(text(record, "run_attempt")) > 0 &&
+        field(record, "working_tree_dirty") == Json(false) &&
+        field(record, "workload_metadata") == field(first, "workload_metadata") &&
+        toolchain_versions(text(record, "toolchain")) ==
+        toolchain_versions(text(first, "toolchain")) &&
+        text(record, "node") == text(first, "node") &&
+        text(record, "module_manifest").replace_all(old="\r\n", new="\n") ==
+        text(first, "module_manifest").replace_all(old="\r\n", new="\n") &&
+        text(record, "comparison_manifest").replace_all(old="\r\n", new="\n") ==
+        text(first, "comparison_manifest").replace_all(old="\r\n", new="\n") else {
+        fail("Mixed port module manifests, toolchains, or measurement order")
+      }
+    }
     if package_dir == "bytecount" {
       validate_bytecount_record(record)
       guard @string.parse_int(text(record, "run_attempt")) > 0 &&
@@ -1167,6 +1198,9 @@ fn highlights(builder : StringBuilder, records : Array[Json]) -> Unit raise {
 /// Builds a concise, information-rich report backed by a complete JSON snapshot.
 fn report(package_dir : String, records : Array[Json]) -> String raise {
   validate_snapshot(records, package_dir)
+  if is_port_module(package_dir) {
+    return port_report(package_dir, records, is_local=false)
+  }
   if package_dir == "bytecount" {
     return bytecount_report(records)
   }
@@ -3884,10 +3918,28 @@ async fn main {
     bytecount_report_self_test()
     string_report_self_test()
     pinyin_report_self_test()
+    port_report_self_test()
     println("Benchmark report self-test passed")
     return
   }
   if arguments.length() == 5 && arguments[1] == "--local" {
+    if is_port_module(arguments[2]) {
+      let spec = port_spec(arguments[2])
+      let record = @json.parse(@fs.read_text(arguments[3]))
+      validate_local_port(record, spec)
+      let markdown = port_report(spec.dir, [record], is_local=true)
+      let directory = arguments[4]
+      @fs.mkdir(directory, recursive=true, allow_existing=true)
+      @fs.write_text(directory + "/LOCAL-BENCHMARK.md", markdown)
+      @fs.write_text(
+        directory + "/LOCAL-BENCHMARK-DATA.json",
+        Json([record]).stringify(indent=2),
+      )
+      println(
+        "Generated explicitly local " + spec.dir + " report in " + directory,
+      )
+      return
+    }
     if arguments[2] == "memchr" {
       memchr_report(["--local", arguments[3], arguments[4]])
       return
@@ -4720,4 +4772,1260 @@ fn wc_self_test() -> Unit raise {
   must_reject(() => validate_wc_inventory(substitutions))
   substitutions[0] = cases[1]
   must_reject(() => validate_wc_inventory(substitutions))
+}
+
+///|
+struct PortGroup {
+  workload : String
+  size : Int32
+  param : Int32
+  impls : Array[String]
+  labels : Array[String]
+  unit : String
+  byte_count : Int32
+  show : Bool
+  title : String
+}
+
+///|
+struct PortSpec {
+  dir : String
+  title : String
+  case_count : Int32
+  upstream : Json
+  comparisons : Array[Json]
+  size_meaning : String
+  param_meaning : String
+  method_text : String
+  bottleneck_text : String
+  groups : Array[PortGroup]
+}
+
+///|
+fn pg(
+  workload : String,
+  size : Int32,
+  param : Int32,
+  impls : Array[String],
+  unit~ : String = "ns",
+  bytes~ : Int32 = 0,
+  show~ : Bool = false,
+  title~ : String = "",
+  labels~ : Array[String] = [],
+) -> PortGroup {
+  let actual_labels = if labels.is_empty() { impls } else { labels }
+  let actual_title = if title.is_empty() {
+    "\{workload} (size \{size}, param \{param})"
+  } else {
+    title
+  }
+  {
+    workload,
+    size,
+    param,
+    impls,
+    labels: actual_labels,
+    unit,
+    byte_count: bytes,
+    show,
+    title: actual_title,
+  }
+}
+
+///|
+let port_module_dirs : Array[String] = [
+  "hex", "xxhash", "blake3", "chacha20", "csv", "simsort", "levenshtein", "jsonscan",
+  "transcode", "hashbrown",
+]
+
+///|
+fn is_port_module(dir : String) -> Bool {
+  port_module_dirs.contains(dir)
+}
+
+///|
+fn port_spec(dir : String) -> PortSpec raise {
+  match dir {
+    "hex" => hex_port_spec()
+    "xxhash" => xxhash_port_spec()
+    "blake3" => blake3_port_spec()
+    "chacha20" => chacha20_port_spec()
+    "csv" => csv_port_spec()
+    "levenshtein" => levenshtein_port_spec()
+    "hashbrown" => hashbrown_port_spec()
+    "simsort" => simsort_port_spec()
+    "jsonscan" => jsonscan_port_spec()
+    "transcode" => transcode_port_spec()
+    other => fail("Unknown port report spec: \{other}")
+  }
+}
+
+///|
+fn port_spec_inventory_names(spec : PortSpec) -> Array[String] {
+  let names : Array[String] = []
+  for g in spec.groups {
+    for implementation in g.impls {
+      names.push("\{g.workload}:\{implementation}:\{g.size}:\{g.param}")
+    }
+  }
+  names
+}
+
+///|
+/// Independent report-side exact inventory validation (names only, no timing fields needed).
+fn validate_port_inventory(dir : String, summaries : Array[Json]) -> Unit raise {
+  let spec = port_spec(dir)
+  let names = port_spec_inventory_names(spec)
+  guard names.length() == spec.case_count &&
+    summaries.length() == spec.case_count else {
+    fail(
+      "Expected exactly \{spec.case_count} \{dir} cases, got \{summaries.length()}",
+    )
+  }
+  let expected : Map[String, Unit] = Map([])
+  for name in names {
+    guard !expected.contains(name) else {
+      fail("Duplicate case in \{dir} spec inventory: \{name}")
+    }
+    expected[name] = ()
+  }
+  for summary in summaries {
+    let name = text(summary, "name")
+    guard expected.get(name) is Some(_) else {
+      fail("Unexpected, duplicate, or substituted \{dir} benchmark: \{name}")
+    }
+    expected.remove(name)
+  }
+  guard expected.is_empty() else { fail("Incomplete \{dir} report inventory") }
+}
+
+///|
+fn validate_port_record(record : Json, spec : PortSpec) -> Unit raise {
+  guard array(record, "comparison_dependencies") == spec.comparisons &&
+    field(record, "ported_upstream") == spec.upstream else {
+    fail("Unexpected \{spec.dir} upstream or comparison dependency metadata")
+  }
+  let workload = field(record, "workload_metadata")
+  guard number(workload, "cases_per_backend") == spec.case_count.to_double() &&
+    ["forward", "reversed"].contains(text(workload, "measurement_order")) &&
+    text(workload, "prepared") != "" &&
+    text(workload, "timed") != "" &&
+    text(workload, "size_meaning") != "" &&
+    text(workload, "param_meaning") != "" &&
+    text(field(record, "cpu"), "model") != "" &&
+    text(field(record, "cpu"), "architecture") != "" &&
+    text(record, "node") != "" else {
+    fail("Missing \{spec.dir} workload or runner metadata")
+  }
+}
+
+///|
+fn validate_local_port(record : Json, spec : PortSpec) -> Unit raise {
+  guard text(record, "source") == "local" &&
+    text(record, "module") == "justjavac/\{spec.dir}" &&
+    text(record, "run_id") == "" &&
+    text(record, "run_url") == "" else {
+    fail("Expected local \{spec.dir} data")
+  }
+  validate_port_record(record, spec)
+  let backends = array(record, "backends")
+  guard !backends.is_empty() else { fail("Missing local \{spec.dir} results") }
+  let seen : Map[String, Unit] = Map([])
+  for backend in backends {
+    let name = text(backend, "backend")
+    guard !seen.contains(name) else {
+      fail("Duplicate local \{spec.dir} backend: \{name}")
+    }
+    seen[name] = ()
+    validate_backend(backend, spec.dir)
+  }
+}
+
+///|
+fn port_median(values : Array[Double]) -> Double {
+  let sorted = values.copy()
+  sorted.sort()
+  let n = sorted.length()
+  if n % 2 == 1 {
+    sorted[n / 2]
+  } else {
+    (sorted[n / 2 - 1] + sorted[n / 2]) / 2.0
+  }
+}
+
+///|
+fn port_range(values : Array[Double]) -> String {
+  let sorted = values.copy()
+  sorted.sort()
+  "\{decimal(sorted[0])}–\{decimal(sorted[sorted.length() - 1])}"
+}
+
+///|
+/// Computes data-driven summary ratios from the unrounded measured means in `records`.
+fn port_summary_bullets(
+  builder : StringBuilder,
+  spec : PortSpec,
+  records : Array[Json],
+) -> Unit raise {
+  let mut any = false
+  for g in spec.groups {
+    if !g.show {
+      continue
+    }
+    let simd_scalars : Array[Double] = []
+    let ref_ratios : Array[Double] = []
+    for record in records {
+      for backend in array(record, "backends") {
+        let cases = index(backend)
+        let suffix = ":\{g.size}:\{g.param}"
+        let mut simd : Json? = None
+        let mut scalar : Json? = None
+        let mut best_own : Json? = None
+        let mut best_ref : Json? = None
+        for implementation in g.impls {
+          let summary = cases["\{g.workload}:\{implementation}" + suffix]
+          if implementation == "own-simd" {
+            simd = Some(summary)
+          } else if implementation == "own-scalar" {
+            scalar = Some(summary)
+          }
+          if own_implementation(implementation) {
+            best_own = Some(faster(best_own, summary))
+          } else {
+            best_ref = Some(faster(best_ref, summary))
+          }
+        }
+        match (scalar, simd) {
+          (Some(s), Some(v)) =>
+            simd_scalars.push(number(s, "mean") / number(v, "mean"))
+          _ => ()
+        }
+        match (best_ref, best_own) {
+          (Some(r), Some(o)) =>
+            ref_ratios.push(number(r, "mean") / number(o, "mean"))
+          _ => ()
+        }
+      }
+    }
+    if simd_scalars.is_empty() && ref_ratios.is_empty() {
+      continue
+    }
+    any = true
+    builder.write_string("- **\{cell(g.title)}** (`\{g.size}:\{g.param}`):")
+    if !simd_scalars.is_empty() {
+      builder.write_string(
+        " median SIMD speedup **\{decimal(port_median(simd_scalars))}x** (range \{port_range(simd_scalars)}x)",
+      )
+    }
+    if !ref_ratios.is_empty() {
+      builder.write_string(
+        "; median best-ours vs fastest comparison **\{decimal(port_median(ref_ratios))}x** (range \{port_range(ref_ratios)}x)",
+      )
+    }
+    builder.write_string("\n")
+  }
+  if any {
+    builder.write_string("\n")
+  }
+}
+
+///|
+fn port_report(
+  dir : String,
+  records : Array[Json],
+  is_local~ : Bool = false,
+) -> String raise {
+  let spec = port_spec(dir)
+  let first = records[0]
+  let builder = StringBuilder()
+  builder.write_string("# \{cell(spec.title)}\n\n")
+  if is_local {
+    let order = text(field(first, "workload_metadata"), "measurement_order")
+    let cpu = field(first, "cpu")
+    builder.write_string(
+      "**Local measurements — not a CI snapshot.** Host OS `\{text(first, "os")}` (\{cell(text(cpu, "model"))}, \{cell(text(cpu, "architecture"))}), Node \{cell(text(first, "node"))}, \{order} order, backends measured locally only. The full published snapshot uses one GitHub Actions run across three systems and four backends.\n\n",
+    )
+  } else {
+    let revision = text(first, "source_commit")
+    builder.write_string(
+      "Attempt \{text(first, "run_attempt")} of [CI run \{text(first, "run_id")}](\{text(first, "run_url")}) measured [\{revision[:7]}](https://github.com/\{cell(text(first, "repository"))}/commit/\{revision}). Three systems, four backends, and \{spec.case_count} cases per backend (**\{12 * spec.case_count} measurements**). [Complete data](BENCHMARK-DATA.json) retains every unrounded statistic, byte/parameter length, command, timestamp, and dependency manifest.\n\n",
+    )
+  }
+  builder.write_string(spec.method_text + "\n\n")
+  builder.write_string(
+    "Each table shows the named workload at case suffix `<size>:<param>`. `size` means: \{spec.size_meaning}. `param` means: \{spec.param_meaning}.\n\n",
+  )
+  comparison_legend(builder)
+  builder.write_string("## Summary ratios across measured runner/backends\n\n")
+  builder.write_string(
+    "Ratios below use unrounded mean latencies within each OS/backend: values above 1 mean ours is faster. `SIMD speedup` is scalar mean / SIMD-request mean; `best-ours vs fastest comparison` compares the fastest `own-*` label against the fastest non-`own` label shown for that workload. Ranges are min–max across runner/backends and `*` in tables marks CV >= 5%.\n\n",
+  )
+  port_summary_bullets(builder, spec, records)
+  for g in spec.groups {
+    if g.show {
+      results_table(
+        builder,
+        records,
+        "\{g.title} (\{g.unit})",
+        g.workload,
+        g.size.to_string(),
+        g.param.to_string(),
+        g.unit,
+        g.byte_count.to_double(),
+        implementations=g.impls,
+        labels=g.labels,
+      )
+    }
+  }
+  builder.write_string("## Interpretation and bottleneck notes\n\n")
+  builder.write_string(spec.bottleneck_text + "\n\n")
+  builder.write_string("## Runners\n\n")
+  for record in records {
+    let cpu = field(record, "cpu")
+    let runner = if is_local {
+      ""
+    } else {
+      " · \{cell(text(record, "runner_label"))} \{cell(text(record, "image_version"))}"
+    }
+    builder.write_string(
+      "- \{text(record, "os")} · \{cell(text(cpu, "model"))} (\{cell(text(cpu, "architecture"))}) · Node \{cell(text(record, "node"))}\{runner}\n",
+    )
+  }
+  builder.write_string(
+    "\n```text\n\{toolchain_versions(text(first, "toolchain"))}\n```\n",
+  )
+  builder.to_string()
+}
+
+///|
+fn core_dep(package_name : String, api : String) -> Json {
+  {
+    "label": "core",
+    "package": package_name,
+    "version": "bundled with recorded moonc",
+    "license": "Apache-2.0",
+    "api": api,
+  }
+}
+
+///|
+fn hex_port_spec() -> PortSpec {
+  let both4 = ["own-scalar", "own-simd", "core", "moonbase"]
+  let encode_groups : Array[PortGroup] = []
+  for
+    (size, off) in [
+      (16, 0),
+      (16, 1),
+      (64, 0),
+      (64, 1),
+      (4096, 0),
+      (4096, 1),
+      (1048576, 0),
+      (1048576, 1),
+    ] {
+    let show_e = (size == 16 || size == 1048576) && off == 0
+    let unit_e = if size == 16 { "ns" } else { "GiB/s" }
+    encode_groups.push(
+      pg(
+        "encode",
+        size,
+        off,
+        both4,
+        unit=unit_e,
+        bytes=size,
+        show=show_e,
+        title="encode String, \{size} binary input bytes",
+        labels=["own-scalar", "own-simd", "core", "moonbase"],
+      ),
+    )
+    let show_b = (size == 64 || size == 4096) && off == 0
+    encode_groups.push(
+      pg(
+        "encode_bytes",
+        size,
+        off,
+        ["own-scalar", "own-simd", "moonbase"],
+        unit="GiB/s",
+        bytes=size,
+        show=show_b,
+        title="encode_bytes, \{size} binary input bytes",
+        labels=["own-scalar", "own-simd", "moonbase"],
+      ),
+    )
+  }
+  let text_groups : Array[PortGroup] = []
+  for
+    (size, off) in [
+      (32, 0),
+      (32, 1),
+      (128, 0),
+      (128, 1),
+      (8192, 0),
+      (8192, 1),
+      (2097152, 0),
+      (2097152, 1),
+    ] {
+    let show_d = (size == 32 && off == 0) ||
+      (size == 8192 && off == 0) ||
+      (size == 2097152 && off == 1)
+    text_groups.push(
+      pg(
+        "decode",
+        size,
+        off,
+        both4,
+        unit=if size == 32 { "ns" } else { "GiB/s" },
+        bytes=size,
+        show=show_d,
+        title="decode, \{size} hex input bytes (param \{off})",
+      ),
+    )
+    let show_v = (size == 8192 || size == 2097152) && off == 0
+    text_groups.push(
+      pg(
+        "is_valid",
+        size,
+        off,
+        ["own-scalar", "own-simd", "reference"],
+        unit="GiB/s",
+        bytes=size,
+        show=show_v,
+        title="is_valid, \{size} hex input bytes",
+      ),
+    )
+  }
+  {
+    dir: "hex",
+    title: "Hex codec benchmarks (hex-simd port)",
+    case_count: 112,
+    upstream: {
+      "package": "hex-simd",
+      "version": "0.8.0",
+      "repository": "https://github.com/Nugine/simd",
+      "path_in_vcs": "crates/hex-simd",
+      "companion_crate": "vsimd 0.8.0 (crates/vsimd)",
+      "revision": "d74c030d9dc4f3cae02146d1f497ff62726ef09a",
+      "license": "MIT",
+      "timed": false,
+    },
+    comparisons: [
+      core_dep(
+        "moonbitlang/core/encoding/hex", "encode(BytesView) on encode cases and decode(StringView) on prepared StringView for decode cases (no timed conversion)",
+      ),
+      {
+        "label": "moonbase",
+        "package": "moonbitstack/moonbase/base16",
+        "version": "0.5.1",
+        "license": "Apache-2.0",
+        "api": "encode(BytesView, kind=Lower), encode_bytes(BytesView, kind=Lower), decode_bytes(BytesView, whitespace=false) on BytesView",
+      },
+      {
+        "label": "reference",
+        "package": "justjavac/benchmarks/hex",
+        "version": "0.1.0",
+        "license": "MIT",
+        "api": "Independent scalar spec parity/digit validator for is_valid cases only",
+      },
+    ],
+    size_meaning: "input bytes read per timed call (binary bytes for encode/encode_bytes, hex text bytes for decode/is_valid)",
+    param_meaning: "input view byte offset in backing storage (0 or 1)",
+    method_text: "All adapters check results against independent spec references before timing. `decode` passes `core` a pre-decoded `StringView` while ours and `moonbase` take `BytesView`; each is given its native zero-conversion input view. `is_valid` compares against an independent scalar reference because neither core nor moonbase exposes a non-allocating even-length hex validator.",
+    bottleneck_text: "Bulk `decode` and `is_valid` use pure SSE2 saturating arithmetic and lane bitmasks that avoid byte swizzles (which scalarize on this toolchain's native SSE2 build), while `core`/`moonbase` decoding materializes or scans UTF-16 strings with multiple passes. Bulk `encode` to `String` writes and then copies multi-megabyte UTF-16 staging buffers, so allocation and memory copies bound SIMD gains at 1 MiB; `encode_bytes` avoids that second copy and reduces memory traffic. Short inputs (tens of bytes) are dominated by result allocation and call overhead, so SIMD and scalar overlap within run-to-run noise and `simd=true` can use scalar below the threshold.",
+    groups: encode_groups + text_groups,
+  }
+}
+
+///|
+fn xxhash_port_spec() -> PortSpec {
+  let groups : Array[PortGroup] = []
+  for
+    (workload, size, off) in [
+      ("xxh32-short", 64, 0),
+      ("xxh32-short-offset", 64, 3),
+      ("xxh32-medium", 4096, 0),
+      ("xxh32-medium-offset", 4096, 1),
+      ("xxh32-bulk", 1048576, 0),
+      ("xxh32-bulk-offset", 1048576, 1),
+    ] {
+    groups.push(
+      pg(
+        workload,
+        size,
+        off,
+        ["own-scalar", "own-simd", "mooncrypt"],
+        unit="GiB/s",
+        bytes=size,
+        show=workload == "xxh32-medium" || workload == "xxh32-bulk",
+        title="\{workload} (\{size} bytes)",
+      ),
+    )
+  }
+  for
+    (workload, size, off) in [
+      ("xxh64-short", 64, 0),
+      ("xxh64-short-offset", 64, 3),
+      ("xxh64-medium", 4096, 0),
+      ("xxh64-medium-offset", 4096, 1),
+      ("xxh64-bulk", 1048576, 0),
+      ("xxh64-bulk-offset", 1048576, 1),
+    ] {
+    groups.push(
+      pg(
+        workload,
+        size,
+        off,
+        ["own-scalar", "own-simd", "mooncrypt", "tonyfettes"],
+        unit=if size == 64 { "ns" } else { "GiB/s" },
+        bytes=size,
+        show=workload == "xxh64-short" ||
+          workload == "xxh64-medium" ||
+          workload == "xxh64-bulk",
+        title="\{workload} (\{size} bytes)",
+      ),
+    )
+  }
+  for
+    (workload, size, off) in [
+      ("stream31b-xxh32", 4096, 1),
+      ("stream4k-xxh32", 1048576, 0),
+      ("stream64k-xxh32", 1048576, 0),
+      ("stream31b-xxh64", 4096, 1),
+      ("stream4k-xxh64", 1048576, 0),
+      ("stream64k-xxh64", 1048576, 0),
+    ] {
+    groups.push(
+      pg(
+        workload,
+        size,
+        off,
+        ["own-scalar", "own-simd", "mooncrypt"],
+        unit=if workload.has_prefix("stream31b") { "ns" } else { "GiB/s" },
+        bytes=size,
+        show=workload == "stream31b-xxh64" || workload == "stream4k-xxh64",
+        title="\{workload} (total \{size} bytes, param \{off})",
+      ),
+    )
+  }
+  {
+    dir: "xxhash",
+    title: "XXH32 and XXH64 benchmarks (xxHash port)",
+    case_count: 60,
+    upstream: {
+      "package": "xxHash",
+      "version": "v0.8.4",
+      "repository": "https://github.com/Cyan4973/xxHash",
+      "revision": "c87183a77d67f7d37e3d2d1b7eaac5e7c695e4f0",
+      "license": "BSD-2-Clause",
+      "timed": false,
+    },
+    comparisons: [
+      {
+        "label": "mooncrypt",
+        "package": "moonbitstack/mooncrypt/sum/xxhash",
+        "version": "0.5.2",
+        "license": "Apache-2.0",
+        "api": "xxhash(BytesView, kind=Xxh32|Xxh64, seed=...) and Xxh streaming new/update/value on BytesView",
+      },
+      {
+        "label": "tonyfettes",
+        "package": "tonyfettes/xxh64",
+        "version": "0.1.0",
+        "license": "BSD-2-Clause",
+        "api": "xxh64(Bytes, seed=...) on XXH64 one-shot cases only; adapter includes timed data.to_owned() materialization per call",
+      },
+    ],
+    size_meaning: "total input bytes read per timed call (sum across chunks for streaming)",
+    param_meaning: "view byte offset in backing storage (0, 1, or 3)",
+    method_text: "`own-scalar` and `own-simd` call `xxh32`/`xxh64` or streaming constructors with `simd=false`/`true`. All `own` and `mooncrypt` adapters receive `BytesView` directly. `tonyfettes` (`xxh64` one-shot only) takes owned `Bytes`, so its adapter includes `data.to_owned()` inside every timed call; on these strict subviews that allocates and copies the whole view on every iteration.",
+    bottleneck_text: "**Why `simd=true` uses scalar lanes by measured policy here:** vector `i32x4` and two-`i64x2` stripe kernels are implemented and parity-tested, but disabled in default dispatch (`vector_stripes_enabled = false`). On native SSE2, `i32x4_mul` is emulated with `pmuludq` sequences and `i64x2_mul` lacks a single instruction, while vector rotates use variable-count shifts and four lanes collapse into one/two serial dependency chains. Four scalar `imul`/`ror` chains overlap via instruction-level parallelism and measured ~1.3x (XXH32) to ~1.8–2x (XXH64) faster than the vector chains on bulk inputs (and Wasm SIMD128 has no native `i64x2.mul` either). Therefore `own-simd` and `own-scalar` differ only by measurement noise, and SIMD speedup hovers around 1.0x — this is an honest non-SIMD default for XXH32/XXH64 on 128-bit vectors. Structurally, tight bulk stripe loops over `BytesView` avoid `mooncrypt`'s byte-by-byte buffer copy and per-stripe dispatch and avoid `tonyfettes`'s `to_owned()` copy cost (ours borrows the input view without materializing an owned `Bytes`); measured ratios are reported in the summary and tables above. Streaming with tiny 31-byte chunks is dominated by per-chunk state handling rather than stripe loops.",
+    groups,
+  }
+}
+
+///|
+fn blake3_port_spec() -> PortSpec {
+  let impls = ["own-scalar", "own-simd", "mooncrypt"]
+  let groups : Array[PortGroup] = []
+  for
+    (size, off) in [
+      (64, 0),
+      (1024, 0),
+      (4096, 0),
+      (65536, 0),
+      (1048576, 0),
+      (1048576, 1),
+    ] {
+    groups.push(
+      pg(
+        "hash",
+        size,
+        off,
+        impls,
+        unit=if size <= 1024 { "ns" } else { "GiB/s" },
+        bytes=size,
+        show=((size == 64 || size == 1024) && off == 0) ||
+          (size == 4096 && off == 0) ||
+          (size == 1048576 && off == 1),
+        title="hash, \{size} input bytes (offset \{off})",
+      ),
+    )
+  }
+  for (size, out_len) in [(4096, 64), (4096, 256), (65536, 64), (65536, 256)] {
+    groups.push(
+      pg(
+        "xof",
+        size,
+        out_len,
+        impls,
+        unit="ns",
+        show=(size == 4096 && out_len == 256) ||
+          (size == 65536 && out_len == 64),
+        title="hash_xof, \{size} input bytes, \{out_len} output bytes",
+      ),
+    )
+  }
+  for
+    (size, chunk) in [
+      (65536, 1024),
+      (65536, 4096),
+      (1048576, 1024),
+      (1048576, 4096),
+    ] {
+    groups.push(
+      pg(
+        "stream",
+        size,
+        chunk,
+        impls,
+        unit=if size == 65536 { "ns" } else { "GiB/s" },
+        bytes=size,
+        show=size == 1048576 || (size == 65536 && chunk == 4096),
+        title="stream, \{size} bytes in \{chunk}-byte writes",
+      ),
+    )
+  }
+  {
+    dir: "blake3",
+    title: "BLAKE3 benchmarks (blake3 1.8.9 port)",
+    case_count: 42,
+    upstream: {
+      "package": "blake3",
+      "version": "1.8.9",
+      "repository": "https://github.com/BLAKE3-team/BLAKE3",
+      "path_in_vcs": "crates/blake3",
+      "revision": "3d2992d47ca48a023da9f20dd458d1dadc3ab895",
+      "license": "CC0-1.0",
+      "timed": false,
+    },
+    comparisons: [
+      {
+        "label": "mooncrypt",
+        "package": "moonbitstack/mooncrypt/hash/blake3",
+        "version": "0.5.2",
+        "license": "Apache-2.0",
+        "api": "hash(BytesView), blake3(BytesView, len=...), Hasher::new/write/finish on BytesView with no input conversion",
+      },
+    ],
+    size_meaning: "input bytes read per timed call (also for `xof` tables: throughput is input bytes read, not XOF output bytes)",
+    param_meaning: "view byte offset for `hash` (0 or 1), XOF output byte count for `xof` (64 or 256), and write chunk byte size for `stream` (1024 or 4096)",
+    method_text: "All three labels receive the same prepared `BytesView` with no input conversion inside timing. `hash` and `xof` allocate fresh output inside each timed call for every label. `stream` constructs a fresh hasher inside every timed call, writes pre-sliced chunk views, and finalizes with non-consuming `digest()` (ours) or `finish()` on a fresh `mooncrypt` hasher; outputs are verified equal before timing.",
+    bottleneck_text: "BLAKE3 scales with independent chunks: once inputs exceed one 1024-byte chunk, four-way parallel `hash4` chunk SIMD and parent/XOF batch SIMD compress four independent chains at once, whereas scalar compression follows one chain per chunk and `mooncrypt` allocates multiple arrays per compression. For a single chunk (`hash` at 64–1024 bytes) there is no cross-chunk parallelism: blocks are a serial chaining-value dependency chain, so only single-state row SIMD applies and its fixed setup/lane-building cost roughly ties our tight scalar loop on tiny block counts. In streaming with exactly 1024-byte writes, each write finishes one chunk at a time rather than entering multi-chunk subtree batching, so four-chunk SIMD rarely engages and `own-simd` can be close to `own-scalar` (see measured ratios above); larger 4096-byte writes engage four-chunk SIMD.",
+    groups,
+  }
+}
+
+///|
+fn chacha20_port_spec() -> PortSpec {
+  let impls = ["own-scalar", "own-simd", "mooncrypt"]
+  let groups : Array[PortGroup] = []
+  for
+    (size, off) in [
+      (64, 0),
+      (256, 0),
+      (4096, 0),
+      (65536, 0),
+      (1048576, 0),
+      (4096, 1),
+      (1048576, 1),
+    ] {
+    groups.push(
+      pg(
+        "stream",
+        size,
+        off,
+        impls,
+        unit=if size == 64 { "ns" } else { "GiB/s" },
+        bytes=size,
+        show=(size == 64 && off == 0) ||
+          (size == 256 && off == 0) ||
+          (size == 4096 && off == 0) ||
+          (size == 1048576 && off == 0) ||
+          (size == 1048576 && off == 1),
+        title="stream xor (prebuilt Cipher), \{size} bytes at offset \{off}",
+      ),
+    )
+  }
+  for (size, off) in [(4096, 0), (1048576, 0)] {
+    groups.push(
+      pg(
+        "setup-xor",
+        size,
+        off,
+        impls,
+        unit=if size == 4096 { "ns" } else { "GiB/s" },
+        bytes=size,
+        show=true,
+        title="setup-xor (Cipher::new + xor), \{size} bytes",
+      ),
+    )
+  }
+  for counter in [0, 1] {
+    groups.push(
+      pg(
+        "block",
+        64,
+        counter,
+        impls,
+        unit="ns",
+        show=counter == 0,
+        title="block, one 64-byte keystream block (counter \{counter})",
+      ),
+    )
+  }
+  {
+    dir: "chacha20",
+    title: "ChaCha20 benchmarks (RFC 8439, chacha20 0.10.2 port)",
+    case_count: 33,
+    upstream: {
+      "package": "chacha20",
+      "version": "0.10.2",
+      "repository": "https://github.com/RustCrypto/stream-ciphers",
+      "path_in_vcs": "chacha20",
+      "revision": "6b236b758a0279f64d777797514813b2cb572c8b",
+      "license": "MIT",
+      "timed": false,
+    },
+    comparisons: [
+      {
+        "label": "mooncrypt",
+        "package": "moonbitstack/mooncrypt/cipher/chacha20",
+        "version": "0.5.2",
+        "license": "Apache-2.0",
+        "api": "Cipher::new(key).xor(nonce=..., data, counter=...), Cipher::block(counter, nonce); prebuilt Cipher on stream/block, new inside timer on setup-xor",
+      },
+    ],
+    size_meaning: "input bytes read per call for `stream`/`setup-xor`; keystream bytes produced per block (64) for `block` (not input bytes read)",
+    param_meaning: "view byte offset for `stream` (0 or 1) and `setup-xor` (0); block counter value for `block` (0 or 1). XOR counter is fixed to 1",
+    method_text: "`stream` and `block` use `Cipher` instances prebuilt outside timing for every label, while every `xor` call allocates its fresh output `Bytes` inside timing. `setup-xor` includes `Cipher::new(key)` inside the timer for all three labels. All timed calls use fixed nonce/counter inputs and verify identical output against an independent ChaCha20 reference before timing.",
+    bottleneck_text: "Native multi-block `xor` uses four-block lane-parallel `i32x4` batches with zero in-round lane shuffles, which avoids the native SSE2 build's scalar byte-shuffle fallback. Native single-block work (`block` and `xor` below 256 bytes) intentionally stays on our scalar word kernel because native `i32x4` variable-count shifts and scalarized lane shuffles made single-block SIMD slower than scalar words; consequently `own-simd` equals `own-scalar` on those paths (differences are noise) while linear-memory Wasm runs its row `V128` kernel for `block`. At bulk 1 MiB sizes, fresh output allocation/zero-filling and cache/memory traffic temper throughput relative to L2-resident 64 KiB runs. `mooncrypt` uses byte-indexed word assembly and copies its output buffer, adding structural per-byte and copy overhead relative to direct 32-bit word XOR.",
+    groups,
+  }
+}
+
+///|
+fn csv_port_spec() -> PortSpec {
+  let groups : Array[PortGroup] = []
+  let corpora : Array[(String, Int32)] = [
+    ("csv-short", 48),
+    ("csv-4k", 4109),
+    ("csv-unquoted-4k", 4108),
+    ("csv-quoted-4k", 4149),
+    ("csv-64k", 65581),
+    ("csv-1m", 1048617),
+  ]
+  for (label, size) in corpora {
+    for off in [0, 1] {
+      let show_p = (label == "csv-short" && off == 0) ||
+        (label == "csv-4k" && off == 0) ||
+        (label == "csv-unquoted-4k" && off == 0) ||
+        (label == "csv-quoted-4k" && off == 0) ||
+        (label == "csv-1m" && off == 1)
+      groups.push(
+        pg(
+          "parse-" + label,
+          size,
+          off,
+          ["own-scalar", "own-simd", "core"],
+          unit=if label == "csv-1m" { "GiB/s" } else { "ns" },
+          bytes=size,
+          show=show_p,
+          title="parse \{label}, \{size} input bytes (param \{off})",
+        ),
+      )
+      let show_s = (label == "csv-4k" && off == 1) ||
+        (label == "csv-quoted-4k" && off == 0) ||
+        (label == "csv-unquoted-4k" && off == 0) ||
+        (label == "csv-1m" && off == 0)
+      groups.push(
+        pg(
+          "separators-" + label,
+          size,
+          off,
+          ["own-scalar", "own-simd", "reference"],
+          unit=if label == "csv-short" { "ns" } else { "GiB/s" },
+          bytes=size,
+          show=show_s,
+          title="separators \{label}, \{size} input bytes (param \{off})",
+        ),
+      )
+    }
+  }
+  {
+    dir: "csv",
+    title: "CSV separator indexing and parsing benchmarks (simdcsv port)",
+    case_count: 72,
+    upstream: {
+      "package": "simdcsv",
+      "version": "0.2.2",
+      "repository": "https://github.com/jagtesh/simdcsv",
+      "revision": "d4046e4f3375ee3fd53d81c5eee65420faed02d9",
+      "license": "Apache-2.0",
+      "timed": false,
+    },
+    comparisons: [
+      core_dep(
+        "moonbitlang/core/encoding/csv", "decode(StringView, fields_per_record=Variable) on prepared StringView for parse-* cases only (ours receives BytesView)",
+      ),
+      {
+        "label": "reference",
+        "package": "justjavac/benchmarks/csv",
+        "version": "0.1.0",
+        "license": "MIT",
+        "api": "Independent scalar byte-by-byte quote-parity state machine for separators-* cases only",
+      },
+    ],
+    size_meaning: "actual `view.length()` input bytes read per call (identical byte content and byte length at offsets 0 and 1)",
+    param_meaning: "view byte offset in backing storage (0 or 1); param 1 also records offset-1 unaligned views",
+    method_text: "`parse-*` compares full `Array[Array[String]]` decoding against core `encoding/csv` on identical CSV content and identical rows: ours receives `BytesView` and validates/unescapes/decodes UTF-8 per field, while `core` receives a pre-decoded `StringView` outside timing and performs no UTF-8 decoding. `separators-*` measures the unvalidated stage-1 bitmask separator index (`find_separators`) against an independent scalar parity state machine (`reference`).",
+    bottleneck_text: "SIMD clearly accelerates the **stage-1 separator bitmask pass** (`separators-*` from 4 KiB upward: `V128` compares + movemask and portable shift-fold prefix XOR replace upstream's carry-less multiply, avoiding `PCLMULQDQ` while scanning 64 bytes per iteration). It does **not** give a corresponding end-to-end win on full `parse`, which is where ours is slower than `core`: over 95% of `parse` time goes to per-field validation, `\"\"` unescaping, per-field `String` allocations, and UTF-8 -> UTF-16 decoding via `core/encoding/utf8.decode`, whereas core's `decode` already receives UTF-16 `StringView` and uses single-pass UTF-16 scanning without UTF-8 transcoding. That input-representation and multi-pass field-materialization cost is structural, not fixed by speeding up the separator pass; `parse-csv-quoted-4k` and `parse-csv-1m` tables show this gap explicitly. On 48-byte short CSV below the 128-byte SIMD threshold, `simd=true` runs scalar and differences are overhead/noise.",
+    groups,
+  }
+}
+
+///|
+/// Exercises report inventories and rejects missing, duplicate, or changed cases.
+fn port_report_self_test() -> Unit raise {
+  for dir in port_module_dirs {
+    let spec = port_spec(dir)
+    assert_eq(spec.dir, dir)
+    assert_true(spec.groups.length() > 0)
+    let mut shown = 0
+    for g in spec.groups {
+      assert_eq(g.impls.length(), g.labels.length())
+      assert_true(["ns", "GiB/s"].contains(g.unit))
+      if g.show {
+        shown += 1
+        assert_true(!g.title.is_empty())
+        if g.unit == "GiB/s" {
+          assert_true(g.byte_count > 0)
+        }
+      }
+    }
+    assert_true(shown > 0)
+    let names = port_spec_inventory_names(spec)
+    assert_eq(names.length(), spec.case_count)
+    let cases = names.map(name => ({ "name": name } : Json))
+    validate_port_inventory(dir, cases)
+    must_reject(() => {
+      validate_port_inventory(dir, cases[:cases.length() - 1].to_owned())
+    })
+    let substituted = cases.copy()
+    substituted[0] = (
+      { "name": "substituted-workload:own-simd:1:999999" } : Json)
+    must_reject(() => validate_port_inventory(dir, substituted))
+    let duplicate = cases.copy()
+    duplicate[1] = duplicate[0]
+    must_reject(() => validate_port_inventory(dir, duplicate))
+  }
+}
+
+///|
+fn levenshtein_port_spec() -> PortSpec {
+  let impls = ["own-scalar", "own-simd", "core"]
+  let groups : Array[PortGroup] = []
+  let dist_shapes : Array[(String, Int32)] = [
+    ("dist-ascii-16", 16),
+    ("dist-ascii-64", 65),
+    ("dist-ascii-128", 129),
+    ("dist-ascii-512", 516),
+    ("dist-ascii-2k", 2066),
+    ("dist-random-256", 256),
+    ("dist-similar-2k", 2048),
+    ("dist-mixed-64", 70),
+    ("dist-cjk-512", 512),
+  ]
+  for (workload, size) in dist_shapes {
+    groups.push(
+      pg(
+        workload,
+        size,
+        0,
+        impls,
+        unit="ns",
+        show=workload == "dist-ascii-16" ||
+          workload == "dist-ascii-64" ||
+          workload == "dist-ascii-512" ||
+          workload == "dist-ascii-2k" ||
+          workload == "dist-mixed-64" ||
+          workload == "dist-cjk-512",
+        title="\{workload} (\{size} UTF-16 code units, ns)",
+      ),
+    )
+  }
+  let within_shapes : Array[(String, Int32, Int32)] = [
+    ("within-close-128", 128, 12),
+    ("within-far-128", 128, 10),
+    ("within-far-2k", 2048, 20),
+    ("within-exact-512", 512, 20),
+    ("within-close-64", 64, 4),
+    ("within-wide-512", 512, 40),
+  ]
+  for (workload, size, k) in within_shapes {
+    groups.push(
+      pg(
+        workload,
+        size,
+        k,
+        impls,
+        unit="ns",
+        show=workload == "within-far-2k" || workload == "within-wide-512",
+        title="\{workload} (\{size} code units, max_distance \{k}, ns)",
+      ),
+    )
+  }
+  {
+    dir: "levenshtein",
+    title: "Levenshtein edit distance benchmarks (RapidFuzz 4.0.1 port)",
+    case_count: 45,
+    upstream: {
+      "package": "rapidfuzz",
+      "version": "4.0.1",
+      "repository": "https://github.com/rapidfuzz/RapidFuzz",
+      "revision": "9357ccc947b138149f39ef36a0cb0a31d8e008af",
+      "sdist_sha256": "e8605966c19d216f498e28e8f52ff9f9446dfb2df75666869bf5a8140d50216a",
+      "license": "MIT",
+      "timed": false,
+    },
+    comparisons: [
+      core_dep(
+        "moonbitlang/core/diff", "edit_distance_str(a, b) for dist-* and edit_distance_str_within(a, b, max_distance=...) for within-* on identical borrowed StringView",
+      ),
+    ],
+    size_meaning: "max(a.length(), b.length()) in UTF-16 code units of the prepared pair (a deterministic length after generated insertions/deletions, not necessarily the nominal label size)",
+    param_meaning: "0 for `dist-*` workloads; `max_distance` threshold for `within-*` workloads. Distances and lengths are in UTF-16 code units, not Unicode code points or bytes",
+    method_text: "Both `distance` and `distance_within` count edits in UTF-16 code units, matching `moonbitlang/core/diff` `edit_distance_str` / `edit_distance_str_within` semantics (so astral emoji count as 2 code units, unlike Python RapidFuzz code-point `str` distance — BMP-only strings agree with Python RapidFuzz, which was used as an offline oracle). Every label receives the exact same borrowed `StringView` pair prepared outside timing with zero input conversion. Expected results come from an independent textbook full-matrix Wagner-Fischer DP and are checked with `assert_eq` before timing. Latency tables report nanoseconds per call.",
+    bottleneck_text: "Bit-parallel Myers (both scalar `UInt64` SWAR and `V128` `i64x2`) processes 64 pattern positions per word step and scales as `O(n * ceil(m/64))` word steps after common affix trimming, whereas core `edit_distance_str` uses an `O(n * m)` scalar two-row dynamic-programming loop; that algorithmic difference is what gives large speedups over `core` on medium and long strings. Bounded `small_band` for `1 <= max_distance <= 31` also runs in one `UInt64` word with early bail-out on both `simd=false` and `simd=true`, so on `k <= 31` workloads the two labels share the inner loop and differ only in SIMD affix trimming (differences there are noise). **Why native `V128` `i64x2` multi-word Myers (`m > 64` or `k >= 32`) can be slower than our own scalar Myers:** lane 1 of a vector holds the *next sequential block of the same string*, whose bit-0 input depends on lane 0's bit-63 carry from the *same* text column. Resolving that cross-lane carry purely in SIMD requires evaluating `D0` twice per vector pair (two-stage `D0`), roughly doubling the serial carry-chain depth per 128 pattern bits; cross-lane `i64x2` lane moves and vector array loads/stores also add shuffling overhead compared with scalar `UInt64` words kept in general-purpose registers. Upstream RapidFuzz itself uses SIMD lanes to process independent string pairs in parallel for batch APIs rather than adjacent words of one string. Consequently `own-simd` on native multi-word unbounded workloads can be slower than `own-scalar` while still outperforming `core` DP; `simd=false` is the measured faster choice for single-pair multi-word latency on native SSE2, whereas on linear-memory Wasm the `i64x2` lane layout avoids native C lane extraction overhead (compare per-backend ratios in tables). For far over-threshold `within-far-2k` strings, core's scalar banded DP also exits early via row minimum without building a pattern-match table, narrowing the gap.",
+    groups,
+  }
+}
+
+///|
+fn hashbrown_port_spec() -> PortSpec {
+  let impls = ["own-scalar", "own-simd", "core"]
+  let shapes : Array[(String, Int32)] = [
+    ("int-hit", 64),
+    ("int-hit", 16384),
+    ("int-miss", 64),
+    ("int-miss", 16384),
+    ("int-contains", 16384),
+    ("int-build", 64),
+    ("int-build", 16384),
+    ("int-mixed", 16384),
+    ("collide-hit", 1024),
+    ("collide-build", 1024),
+    ("str-hit", 64),
+    ("str-hit", 16384),
+    ("str-miss", 64),
+    ("str-miss", 16384),
+    ("str-build", 64),
+    ("str-build", 16384),
+  ]
+  let groups : Array[PortGroup] = []
+  let shown_set = [
+    "int-hit:64", "int-miss:16384", "int-contains:16384", "int-build:64", "int-build:16384",
+    "collide-hit:1024", "collide-build:1024", "str-build:16384",
+  ]
+  for (workload, size) in shapes {
+    let key = "\{workload}:\{size}"
+    groups.push(
+      pg(
+        workload,
+        size,
+        0,
+        impls,
+        unit="ns",
+        show=shown_set.contains(key),
+        title="\{workload} (N \{size} keys, ns per operation/call)",
+      ),
+    )
+  }
+  {
+    dir: "hashbrown",
+    title: "SwissTable hash map benchmarks (hashbrown 0.17.2 port)",
+    case_count: 48,
+    upstream: {
+      "package": "hashbrown",
+      "version": "0.17.2",
+      "repository": "https://github.com/rust-lang/hashbrown",
+      "revision": "838464314d0fac9e797c9dc1da99e5a4c07c54ae",
+      "license": "MIT",
+      "timed": false,
+    },
+    comparisons: [
+      core_dep(
+        "moonbitlang/core/hashmap", "HashMap::HashMap([], capacity=n), set, get, contains, remove, length (non-deprecated HashMap API) on identical prepared key/value arrays",
+      ),
+    ],
+    size_meaning: "key count N (map cardinality of prebuilt maps for lookup cases; number of inserted keys for build/mixed cases — `int-mixed` removes N/4 keys after inserting N)",
+    param_meaning: "fixed placeholder 0 for all cases; the scenario (key type, collision pattern, operation) is encoded in the workload label",
+    method_text: "All labels use `Int` (`own-*` and `core` key type `Int32`/`Int`), prebuilt `String` keys for `str-*` (no string construction inside timed callbacks), and prebuilt `BenchCollKey` (`hash = id % 16`, only 16 distinct hashes over 1024 distinct keys) for `collide-*`. Lookup cases build maps outside timing and time one `get` or `contains` call (core `@bench` repeats closures many times per batch, so steady-state per-call latency is measured). Build and `int-mixed` cases construct a fresh map inside every timed callback with capacity hint `n`, insert the prepared `n` pairs (and remove `n/4` for `int-mixed`), and keep the map via `bench.keep`. Both our map at 7/8 growth budget and core at 50% load policy allocate `2N` buckets for the power-of-two `N` values used here, so neither grows during the `N` timed inserts. Units are nanoseconds per timed callback invocation (not throughput in GiB/s).",
+    bottleneck_text: "Separate **SIMD group matching vs our own scalar group loop** (`own-simd` vs `own-scalar`) from **SwissTable layout vs core hash map** (`own-*` vs `core`): SIMD group matchers compute 16-bit `match_byte` and `match_empty_or_deleted` masks in a few vector instructions and beat our scalar 16-byte group loops most clearly when probes cross multiple groups (multi-group bulk inserts and larger-map miss scans), whereas on long chains of candidates sharing the same `h2` tag (`collide-*`) both paths execute the same `Eq` checks on candidates, so mask computation is a smaller share and ratios can be near 1. Against core `hashmap`, any win on `collide-*` or bulk builds comes from SwissTable's flat 1-byte tags, `(K, V)?` slots, triangular `probe_seq` cluster skipping, and avoiding linear-cluster shifts, not solely from vectors. **Why core can be faster or tied on uniform lookups and small builds:** core stores full 32-bit `hash` and probe sequence length (`psl`) inside one `Entry` object and compares full hashes with Robin Hood `i > entry.psl` miss termination, reaching `entry.key` and `entry.value` from the `Entry` pointer it already loaded; ours computes tag masks from `ctrl` and then chases a separate `slots` pointer into a heap `Some((k, v))` tuple and wraps hits in `Some(value)`. On small `N=64` builds most inserts land in group 0, so mask computation and mirror byte updates are fixed setup costs. On string builds, hashing and per-entry slot tuple allocation dilute group-matching differences. Rehash re-hashes live keys because only 7-bit tags are stored (core caches full hashes). Key types relying on MoonBit's default `Hash::hash` (those implementing only `hash_combine`, such as `Byte` or `Double`) allocate a `Hasher` per hash call on native; benchmark key types (`Int`, `String`, and `BenchCollKey`) all override `hash` with allocation-free implementations in both maps.",
+    groups,
+  }
+}
+
+///|
+fn simsort_port_spec() -> PortSpec {
+  let impls = ["own-scalar", "own-simd", "core"]
+  let groups : Array[PortGroup] = []
+  for w in ["random", "sorted", "rev", "dups"] {
+    for size in [32, 256, 4096, 65536] {
+      let show = (
+          w == "random" && (size == 32 || size == 4096 || size == 65536)
+        ) ||
+        (w == "dups" && (size == 4096 || size == 65536)) ||
+        (w == "sorted" && size == 65536) ||
+        (w == "rev" && size == 4096)
+      groups.push(
+        pg(
+          w,
+          size,
+          0,
+          impls,
+          unit="ns",
+          show~,
+          title="\{w} (\{size} Int32 elements, ns per sort incl. copy)",
+        ),
+      )
+    }
+  }
+  for w in ["u32-random", "u32-rev"] {
+    for size in [32, 4096, 65536] {
+      groups.push(
+        pg(
+          w,
+          size,
+          0,
+          impls,
+          unit="ns",
+          show=(w == "u32-random" && size == 4096) ||
+            (w == "u32-rev" && size == 65536),
+          title="\{w} (\{size} UInt32 elements, ns per sort incl. copy)",
+        ),
+      )
+    }
+  }
+  {
+    dir: "simsort",
+    title: "SIMD sorting network benchmarks (x86-simd-sort v8.0 adaptation)",
+    case_count: 66,
+    upstream: {
+      "package": "x86-simd-sort",
+      "version": "v8.0",
+      "repository": "https://github.com/intel/x86-simd-sort",
+      "revision": "8a7208187d99f0cb67e38c57ab1c7c85aad07aca",
+      "license": "BSD-3-Clause",
+      "timed": false,
+    },
+    comparisons: [
+      {
+        "label": "core",
+        "package": "moonbitlang/core/builtin",
+        "version": "bundled with recorded moonc",
+        "license": "Apache-2.0",
+        "api": "Array::sort() on a symmetric fresh Array copy of the prepared source (fresh_copy + in-place sort + bench.keep timed identically for all three labels)",
+      },
+    ],
+    size_meaning: "number of Int32 or UInt32 elements sorted per call (each element is 4 bytes; `<size>` is element count, not byte length)",
+    param_meaning: "fixed placeholder 0 for every case (whole array sorted in place on a fresh copy)",
+    method_text: "Never times sorting an already-sorted array repeatedly: inside every timed callback, `fresh_copy(src)` builds a fresh `Array` copy of the prepared source and then runs the label's sort and `bench.keep(arr)`. `core` is bundled core `Array.sort()` (`fixed_quick_sort` introsort on this toolchain; non-stable like our network sort). Inputs cover random `Int32`/`UInt32`, already-sorted, reverse-sorted, and duplicate-heavy (16 distinct keys) distributions. Latencies are in nanoseconds per timed callback. `simd=false` runs our own scalar insertion + bottom-up merge sort (independent of core sort); `simd=true` on native and linear-memory Wasm runs `V128` `i32x4` block sorting networks plus bottom-up merge after an `O(n)` scalar monotonic pre-check, and scalar code on `wasm-gc`/`js` and below the `min_n` threshold (32 native, 16 wasm).",
+    bottleneck_text: "**Where block sorting networks shine:** random non-monotonic arrays at medium and large sizes (`random`, `u32-random`), where branchless `V128` compare-exchange stages sort 4 lanes at once with fixed straight-line code and no per-partition allocations, compared with `core`'s introsort (`MutArrayView` slice refcounts and partition tuple allocations on this toolchain). **Why `own-simd` and `own-scalar` coincide on `sorted`/`rev`/`u32-rev`:** `simd=true` runs an `O(n)` scalar monotonic pre-check first (ascending returns immediately; descending reverses in place), so monotonic inputs never enter vector networks; at tiny sizes the extra dispatch hop can cost a few nanoseconds of noise. **Where fixed-work networks can lose to adaptive quicksort:** heavily duplicated bulk keys (`dups`, 16 distinct values). Sorting networks and bottom-up merge do fixed `O(n log(n/b))` merge passes independent of key frequency (and allocate an `O(n)` ping-pong merge buffer across passes), whereas `core` quicksort partitioning skips equal-key runs and isolates 16 distinct values in roughly `O(n log k)` partition work without an `O(n)` merge buffer; sample-adaptive branchy merge reduces but does not eliminate that work difference. On native SSE2 baseline, `i32x4_min_s`/`max_s` lower to compare-plus-logic blends rather than single instructions, and lane permutations avoid `i8x16_shuffle` (which scalarizes into per-byte heap loops without SSSE3) in favor of 64-bit shifts and 32-bit lane packing/rotation, making network stages heavier on native than on linear-memory Wasm. The symmetric `fresh_copy` and `bench.keep` overhead also dilutes ratios at `size = 32`.",
+    groups,
+  }
+}
+
+///|
+fn jsonscan_port_spec() -> PortSpec {
+  let struct_impls = ["own-scalar", "own-simd", "reference"]
+  let core_impls = ["own-scalar", "own-simd", "core"]
+  let groups : Array[PortGroup] = []
+  for
+    (w, s, p, u, show, title) in [
+      (
+        "struct-compact-4k", 4096, 0, "GiB/s", true, "structural compact 4 KiB (GiB/s)",
+      ),
+      ("struct-pretty-64k", 65536, 0, "GiB/s", false, ""),
+      (
+        "struct-strings-64k", 65536, 0, "GiB/s", true, "structural strings-heavy 64 KiB (GiB/s)",
+      ),
+      (
+        "struct-1m", 1048576, 0, "GiB/s", true, "structural 1 MiB position-dense (GiB/s)",
+      ),
+      ("struct-offset1-64k", 65536, 1, "GiB/s", false, ""),
+    ] {
+    groups.push(pg(w, s, p, struct_impls, unit=u, bytes=s, show~, title~))
+  }
+  for
+    (w, s, p, u, show, title) in [
+      ("ws-pure-spaces-512", 512, 0, "GiB/s", false, ""),
+      (
+        "ws-pure-mixed-64k", 65536, 1, "GiB/s", true, "skip-ws pure mixed whitespace 64 KiB (GiB/s)",
+      ),
+      (
+        "ws-early-12", 19, 1, "ns", true, "skip-ws early stop after 12 ws bytes (size 19 view, ns)",
+      ),
+      ("ws-early-4k", 4103, 1, "GiB/s", false, ""),
+    ] {
+    groups.push(pg(w, s, p, core_impls, unit=u, bytes=s, show~, title~))
+  }
+  for
+    (w, s, p, show, title) in [
+      ("unesc-short-plain-32", 32, 0, false, ""),
+      ("unesc-mixed-4k", 4096, 1, false, ""),
+      (
+        "unesc-ascii-64k", 65536, 0, true, "unescape 64 KiB pure ASCII literal (ns, input view bytes)",
+      ),
+      (
+        "unesc-freq-esc-64k", 65536, 1, true, "unescape 64 KiB frequent escapes (ns)",
+      ),
+      ("unesc-unicode-16k", 16384, 1, false, ""),
+      (
+        "unesc-surrogate-16k", 16384, 0, true, "unescape 16 KiB surrogate-heavy escapes (ns)",
+      ),
+    ] {
+    groups.push(pg(w, s, p, core_impls, unit="ns", show~, title~))
+  }
+  {
+    dir: "jsonscan",
+    title: "JSON structural scan and string unescape benchmarks (simdjson v5.5.0 port)",
+    case_count: 45,
+    upstream: {
+      "package": "simdjson",
+      "version": "v5.5.0",
+      "repository": "https://github.com/simdjson/simdjson",
+      "revision": "5944e49b46fcad12cb6ca4d12d632263992e95d0",
+      "license": "MIT",
+      "timed": false,
+    },
+    comparisons: [
+      {
+        "label": "core",
+        "package": "moonbitlang/core/builtin",
+        "version": "bundled with recorded moonc",
+        "license": "Apache-2.0",
+        "workloads": "ws-* workloads only",
+        "api": "StringView.trim_start with chars set to the four JSON whitespace characters (skipped code-unit count equals skipped byte count on pure ASCII inputs)",
+      },
+      {
+        "label": "core",
+        "package": "moonbitlang/core/json",
+        "version": "bundled with recorded moonc",
+        "license": "Apache-2.0",
+        "workloads": "unesc-* workloads only",
+        "api": "core JSON parse on prepared StringView extracting Json.String (core receives pre-decoded UTF-16 StringView; ours decodes raw BytesView)",
+      },
+      {
+        "label": "reference",
+        "package": "justjavac/benchmarks/jsonscan",
+        "version": "0.1.0",
+        "license": "MIT",
+        "workloads": "struct-* workloads only",
+        "api": "Independent byte-by-byte in_string/escaped state machine returning structural positions",
+      },
+    ],
+    size_meaning: "input view byte length `view.length()`; for `ws-early-12`/`ws-early-4k` that includes a 7-byte `{\"a\":1}` suffix after 12/4096 whitespace bytes (skipped bytes are 12/4096), and for `unesc-unicode-16k` it is 16384 UTF-8 bytes while core's prepared `StringView` has 14971 UTF-16 code units",
+    param_meaning: "view byte offset (`view.start_offset()`, 0 or 1); for `core` string adapters it is also the `StringView.start_offset()` in its backing string",
+    method_text: "Three operation families are measured with family-specific label sets (never mixing different operations on one label): `struct-*` compares `structural_positions` against an independent byte-by-byte `in_string`/`escaped` scalar state machine (`reference`) on the same `BytesView`; `ws-*` compares `skip_whitespace` on `BytesView` against core `StringView::trim_start` with the four JSON whitespace characters on the same pure-ASCII view (returns skipped length, equal in bytes and UTF-16 code units on ASCII); `unesc-*` compares `unescape` from `BytesView` against core JSON `parse` on a pre-decoded `StringView` extracting `Json::String` (core receives UTF-16 `StringView` and does no UTF-8 decoding or conversion inside timing, whereas ours reads UTF-8 `BytesView` and builds UTF-16 `String` output). Results are asserted identical before timing and in a non-bench test on all 4 backends.",
+    bottleneck_text: "**Mechanisms behind vector wins:** `structural` classifies 64 bytes per block into bitmasks and computes quote/escape parity with shift-XOR prefix parity (no PCLMULQDQ or non-SSSE3 swizzle on native) and extracts set positions via `ctz`; `skip-ws` finds the first non-whitespace byte via vector compares and `ctz` in ~6 vector ops per 16 bytes instead of scalar per-byte branching. **Why SIMD gains narrow or invert on some workloads:** `unesc-ascii-64k` has an input-representation asymmetry: core's `StringView` input is already UTF-16 and its string fast path can scan UTF-16 and slice/copy UTF-16 directly with zero UTF-8 decode, while ours must widen UTF-8 ASCII bytes into `UInt16` code units and then blit into an exact-length `String` backing buffer (two buffer touches/allocation copies), even though `own-simd` accelerates our own scalar path substantially. On `unesc-surrogate-16k` and dense-escape inputs, once a backslash is found the adjacent-escape inner loop runs scalarly, so `own-simd` converges toward `own-scalar` (both can still beat full JSON parser `core`). On position-dense `struct-1m`, emitting and storing a large `Int32` position per ~4 bytes (`ctz` + bit clear + store + final staging-to-array copy) bounds throughput more than vector classification. On `ws-early-12` the 19-byte view executes one 16-byte vector block and stops at offset 12, so vector setup cost roughly matches a tiny scalar loop (noise-level difference).",
+    groups,
+  }
+}
+
+///|
+fn transcode_port_spec() -> PortSpec {
+  let impls = ["own-scalar", "own-simd", "core"]
+  let groups : Array[PortGroup] = []
+  for
+    (w, s, p, u, show, title) in [
+      (
+        "u8-to-u16-ascii-4k", 4096, 0, "GiB/s", true, "utf8_to_utf16le ASCII 4 KiB (GiB/s)",
+      ),
+      (
+        "u8-to-u16-latin-4k", 4096, 1, "GiB/s", true, "utf8_to_utf16le 2-byte Latin 4 KiB (GiB/s)",
+      ),
+      (
+        "u8-to-u16-cjk-4k", 4096, 0, "GiB/s", true, "utf8_to_utf16le 3-byte CJK 4 KiB (GiB/s)",
+      ),
+      ("u8-to-u16-emoji-4k", 4096, 0, "GiB/s", false, ""),
+      ("u8-to-u16-mixed-64k", 65536, 1, "GiB/s", false, ""),
+      (
+        "u8-to-u16-ascii-1m", 1048576, 0, "GiB/s", true, "utf8_to_utf16le 1 MiB ASCII (GiB/s, alloc-bound)",
+      ),
+      ("u16-to-u8-ascii-8k", 8192, 0, "GiB/s", false, ""),
+      ("u16-to-u8-latin-8k", 8192, 1, "GiB/s", false, ""),
+      (
+        "u16-to-u8-cjk-12k", 12288, 0, "GiB/s", true, "utf16le_to_utf8 3-byte CJK (GiB/s)",
+      ),
+      (
+        "u16-to-u8-emoji-8k", 8192, 0, "ns", true, "utf16le_to_utf8 emoji surrogate pairs (ns, weak native SIMD case)",
+      ),
+      ("u16-to-u8-mixed-128k", 131072, 1, "GiB/s", false, ""),
+      (
+        "u16-to-u8-ascii-1m", 1048576, 0, "GiB/s", true, "utf16le_to_utf8 1 MiB ASCII (GiB/s)",
+      ),
+      (
+        "validate-16le-ascii-8k", 8192, 0, "ns", true, "is_valid_utf16le ASCII 8 KiB (ns; core allocates String)",
+      ),
+      ("validate-16le-surrogate-pairs-16k", 16384, 0, "GiB/s", false, ""),
+      ("validate-16le-mixed-64k", 65536, 1, "GiB/s", false, ""),
+      (
+        "validate-16le-bad-tail-64k", 65536, 0, "GiB/s", true, "is_valid_utf16le invalid-tail 64 KiB (GiB/s, all return false)",
+      ),
+      ("u16-utf8-len-ascii-8k", 8192, 0, "ns", false, ""),
+      ("u16-utf8-len-cjk-12k", 12288, 0, "ns", false, ""),
+      ("u16-utf8-len-emoji-8k", 8192, 0, "ns", false, ""),
+      (
+        "u16-utf8-len-mixed-64k", 65536, 1, "ns", true, "utf8_length_from_utf16le mixed 64 KiB (ns; ours length-only, core full transcode)",
+      ),
+    ] {
+    groups.push(pg(w, s, p, impls, unit=u, bytes=s, show~, title~))
+  }
+  {
+    dir: "transcode",
+    title: "UTF-8 and UTF-16LE byte transcoding benchmarks (simdutf v9.6.0 port)",
+    case_count: 60,
+    upstream: {
+      "package": "simdutf",
+      "version": "v9.6.0",
+      "repository": "https://github.com/simdutf/simdutf",
+      "revision": "5b8b4cbc3993e6f5b4064bc61dea3939a627387a",
+      "license": "MIT",
+      "timed": false,
+    },
+    comparisons: [
+      {
+        "label": "core",
+        "package": "moonbitlang/core/encoding/utf16",
+        "companion_package": "moonbitlang/core/encoding/utf8",
+        "version": "bundled with recorded moonc",
+        "license": "Apache-2.0",
+        "api": "u8-to-u16: utf16.encode(utf8.decode(view, ignore_bom=false), bom=false, Little); u16-to-u8: utf8.encode(utf16.decode(view, ignore_bom=false, Little), bom=false); validate-16le: utf16.decode success Bool (allocates String on valid inputs); u16-utf8-len: utf8.encode(utf16.decode(...)).length() (full decode+encode allocation for length only)",
+      },
+    ],
+    size_meaning: "input `BytesView` byte length `view.length()` read per timed call (UTF-8 bytes for `u8-to-u16`, UTF-16LE bytes for `u16-to-u8`, `validate-16le`, and `u16-utf8-len`); for `u16-utf8-len` throughput is not used (`ns` tables) because length-only sizing is compared",
+    param_meaning: "view byte offset `view.start_offset()` in backing `Bytes` (`0` or `1`); all adapters on a case receive the same content and offset",
+    method_text: "All three labels receive the same prepared `BytesView` with zero adapter input conversion inside timing. Ours `u8-to-u16`/`u16-to-u8` converts directly from `Bytes` to fresh `Bytes` without a `String` intermediate. Because core has no direct byte-to-byte transcoding functions, `core` composes `utf8.decode` (`ignore_bom=false`) + `utf16.encode` (`bom=false`, Little) or `utf16.decode` (`ignore_bom=false`, Little) + `utf8.encode` (`bom=false`), allocating an intermediate `String` (and output `Bytes`) inside timing. `core` `validate-16le` decodes and catches (allocating a `String` on valid inputs because core has no non-allocating public validator) while ours validates with zero allocation. `core` `u16-utf8-len` performs the full decode + encode allocations and takes `.length()` while ours computes exact length without allocating UTF-8 output — the large length-only ratios reflect this API difference as well as SIMD and are explicitly not pure encoding throughput comparisons. `validate-16le-bad-tail-64k` is invalid input where every label returns `false` (error detection path).",
+    bottleneck_text: "**Where vector kernels win:** `u16-to-u8` ASCII (`packuswb` narrowing after bitmask ASCII check, avoiding byte shuffles) and `validate`/`u16-utf8-len` on surrogate/mixed text — ours uses non-allocating 16-bit surrogate bitmask pairing checks, whereas core materializes a `String` or runs full decode+encode for those adapters. **Where SIMD gains are small or inverted:** `u16-to-u8-emoji-8k` on native can run slower than `own-scalar` (`simd=true` runs a vector validation/length pre-pass over the whole buffer and then a conversion pass whose surrogate blocks still use scalar pair spans, whereas our scalar single-pass path validates while emitting each surrogate pair's 4 UTF-8 bytes in one 32-bit store — paying two passes without vectorizing pair encoding costs more than it saves). Bulk ASCII `u8-to-u16-ascii-1m` produces 2 MiB of UTF-16LE output: fresh multi-MB output allocation/zeroing and store traffic dominate end-to-end time, shrinking `simd/scalar` ratios relative to L2-resident sizes. On native without SSSE3 (`swizzle` scalarizes), 3-byte CJK and 4-byte emoji gathering into UTF-16 lanes uses branchless SWAR helpers shared with scalar paths rather than vector byte gather, so CJK/emoji gains over `own-scalar` are modest compared with ASCII and 2-byte Latin vector blocks. On `validate-16le-ascii-8k`, our scalar path does SWAR pairing checks per 8 bytes while core's `utf16.decode` uses vector surrogate checks and reinterpretation; our vector validator is the path that competes there.",
+    groups,
+  }
 }

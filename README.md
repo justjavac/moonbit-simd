@@ -28,6 +28,16 @@ for installation, APIs, and examples; [moon.work](moon.work) links local sources
 | [justjavac/bytecount](bytecount/README.md) | Occurrences of a byte and UTF-8 code point counts | [Benchmarks](bytecount/BENCHMARK.md) |
 | [justjavac/string](string/README.md) | StringZilla UTF-16 search, comparison, split, and replacement | [Benchmarks](string/BENCHMARK.md) |
 | [justjavac/pinyin](pinyin/README.md) | Chinese-to-pinyin conversion with tones, polyphones, and phrase disambiguation | [Results](pinyin/BENCHMARK.md) |
+| [justjavac/hex](hex/README.md) | Hex encoding, decoding, and validation | [Results](hex/BENCHMARK.md) |
+| [justjavac/xxhash](xxhash/README.md) | XXH32 and XXH64 hashing with streaming state | [Results](xxhash/BENCHMARK.md) |
+| [justjavac/blake3](blake3/README.md) | BLAKE3 hashing, streaming, and XOF | [Results](blake3/BENCHMARK.md) |
+| [justjavac/chacha20](chacha20/README.md) | RFC 8439 ChaCha20 stream cipher | [Results](chacha20/BENCHMARK.md) |
+| [justjavac/csv](csv/README.md) | RFC 4180 CSV separator indexing and parsing | [Results](csv/BENCHMARK.md) |
+| [justjavac/simsort](simsort/README.md) | SIMD sorting networks and block sorting | [Results](simsort/BENCHMARK.md) |
+| [justjavac/levenshtein](levenshtein/README.md) | Bit-parallel Levenshtein edit distance and bounded search | [Results](levenshtein/BENCHMARK.md) |
+| [justjavac/jsonscan](jsonscan/README.md) | JSON structural indexing, whitespace skip, and string unescape | [Results](jsonscan/BENCHMARK.md) |
+| [justjavac/transcode](transcode/README.md) | UTF-8 and UTF-16LE byte transcoding, sizing, and validation | [Results](transcode/BENCHMARK.md) |
+| [justjavac/hashbrown](hashbrown/README.md) | SwissTable hash map with SIMD group probing | [Results](hashbrown/BENCHMARK.md) |
 
 ## Portability
 

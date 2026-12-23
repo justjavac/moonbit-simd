@@ -1,0 +1,28 @@
+// Generated file, DON'T EDIT IT
+package "justjavac/xxhash"
+
+// Values
+pub fn xxh32(BytesView, seed? : UInt32, simd? : Bool) -> UInt32
+
+pub fn xxh64(BytesView, seed? : UInt64, simd? : Bool) -> UInt64
+
+// Errors
+
+// Types and methods
+type Xxh32
+pub fn Xxh32::copy(Self) -> Self
+pub fn Xxh32::new(seed? : UInt32, simd? : Bool) -> Self
+pub fn Xxh32::reset(Self) -> Unit
+pub fn Xxh32::update(Self, BytesView) -> Unit
+pub fn Xxh32::value(Self) -> UInt32
+
+type Xxh64
+pub fn Xxh64::copy(Self) -> Self
+pub fn Xxh64::new(seed? : UInt64, simd? : Bool) -> Self
+pub fn Xxh64::reset(Self) -> Unit
+pub fn Xxh64::update(Self, BytesView) -> Unit
+pub fn Xxh64::value(Self) -> UInt64
+
+// Type aliases
+
+// Traits

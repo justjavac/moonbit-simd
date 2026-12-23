@@ -1,0 +1,31 @@
+// Generated file, DON'T EDIT IT
+package "justjavac/transcode"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn is_valid_utf16le(BytesView, simd? : Bool) -> Bool
+
+pub fn utf16le_to_utf8(BytesView, simd? : Bool) -> Bytes raise TranscodeError
+
+pub fn utf8_length_from_utf16le(BytesView, simd? : Bool) -> Int32 raise TranscodeError
+
+pub fn utf8_to_utf16le(BytesView, simd? : Bool) -> Bytes raise TranscodeError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror TranscodeError {
+  InvalidUtf8(Int32)
+  OddByteLength
+  InvalidUtf16(Int32)
+}
+pub fn TranscodeError::to_string(Self) -> String
+pub impl Show for TranscodeError
+
+// Types and methods
+
+// Type aliases
+
+// Traits

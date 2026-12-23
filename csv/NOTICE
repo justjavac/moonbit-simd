@@ -1,0 +1,15 @@
+simdcsv 0.2.2
+Author: Jagtesh Chadha
+Repository: https://github.com/jagtesh/simdcsv
+Revision: d4046e4f3375ee3fd53d81c5eee65420faed02d9
+License: Apache License 2.0 (see LICENSE-APACHE)
+
+This module adapts src/parser.rs from simdcsv: cmp_mask_against_input byte
+comparison masks, the find_quote_mask prefix-XOR quote parity and carry across
+64-byte blocks, flatten_bits trailing-zero mask iteration, the 64-byte block
+loop structure, and process_tail_scalar quote parity tail handling. The
+MoonBit port uses 128-bit V128 lanes and UInt64
+shift-fold prefix XOR instead of 256-bit AVX2 vectors or PCLMULQDQ / vmull_p64
+carry-less multiplication, bounds every load to the BytesView without padded
+buffers, parameterizes the delimiter byte, handles CRLF line endings, and adds
+strict RFC 4180 field validation and row materialization with unescaping.

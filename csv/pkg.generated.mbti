@@ -1,0 +1,25 @@
+// Generated file, DON'T EDIT IT
+package "justjavac/csv"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn find_separators(BytesView, delimiter? : Byte, simd? : Bool) -> Array[Int32]
+
+pub fn parse(BytesView, delimiter? : Byte, simd? : Bool) -> Array[Array[String]] raise CsvError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror CsvError {
+  UnclosedQuote(Int32)
+  InvalidQuote(Int32)
+  InvalidUtf8(Int32)
+}
+
+// Types and methods
+
+// Type aliases
+
+// Traits

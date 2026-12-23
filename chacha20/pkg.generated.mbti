@@ -1,0 +1,27 @@
+// Generated file, DON'T EDIT IT
+package "justjavac/chacha20"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn xor(BytesView, key~ : BytesView, nonce~ : BytesView, counter? : UInt32, simd? : Bool) -> Bytes raise ChaChaError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub suberror ChaChaError {
+  InvalidKeyLength
+  InvalidNonceLength
+  CounterOverflow
+}
+
+// Types and methods
+type Cipher
+pub fn Cipher::block(Self, UInt32, nonce~ : BytesView, simd? : Bool) -> Bytes raise ChaChaError
+pub fn Cipher::new(BytesView) -> Self raise ChaChaError
+pub fn Cipher::xor(Self, BytesView, nonce~ : BytesView, counter? : UInt32, simd? : Bool) -> Bytes raise ChaChaError
+
+// Type aliases
+
+// Traits

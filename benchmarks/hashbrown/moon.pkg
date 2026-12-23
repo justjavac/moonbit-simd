@@ -1,0 +1,8 @@
+import {
+  "justjavac/hashbrown",
+  "moonbitlang/core/hashmap" @core_map,
+  "moonbitlang/core/bench",
+  "moonbitlang/core/env",
+} for "wbtest"
+
+supported_targets = "native + wasm + wasm-gc + js"

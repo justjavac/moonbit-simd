@@ -1,0 +1,15 @@
+// Generated file, DON'T EDIT IT
+package "justjavac/levenshtein"
+
+// Values
+pub fn distance(StringView, StringView, simd? : Bool) -> Int32
+
+pub fn distance_within(StringView, StringView, max_distance~ : Int32, simd? : Bool) -> Int32?
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

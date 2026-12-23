@@ -1,0 +1,9 @@
+import {
+  "justjavac/xxhash",
+  "moonbitstack/mooncrypt/sum/xxhash" @mooncrypt,
+  "tonyfettes/xxh64" @tonyfettes,
+  "moonbitlang/core/bench",
+  "moonbitlang/core/env",
+} for "wbtest"
+
+supported_targets = "native + wasm + wasm-gc + js"

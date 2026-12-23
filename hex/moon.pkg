@@ -1,0 +1,21 @@
+import {
+  "moonbitlang/core/simd",
+}
+
+import {
+  "moonbitlang/core/encoding/hex" @core_hex,
+} for "test"
+
+options(
+  "allow-experimental-packages": [ "moonbitlang/core/simd" ],
+  targets: {
+    "scalar_fallback.mbt": [ "wasm-gc", "js" ],
+    "simd.mbt": [ "native", "wasm" ],
+    "simd_native.mbt": [ "native" ],
+    "simd_wasm.mbt": [ "wasm" ],
+  },
+)
+
+// SIMD imports are experimental and unused on scalar-only backends.
+
+warnings = "-alert_experimental-unused_package"

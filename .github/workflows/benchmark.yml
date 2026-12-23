@@ -22,6 +22,16 @@ on:
           - bytecount
           - string
           - pinyin
+          - hex
+          - xxhash
+          - blake3
+          - chacha20
+          - csv
+          - simsort
+          - levenshtein
+          - jsonscan
+          - transcode
+          - hashbrown
   push:
     branches: [main]
     paths:

@@ -1,0 +1,33 @@
+// Generated file, DON'T EDIT IT
+package "justjavac/hex"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn decode(BytesView, simd? : Bool) -> Bytes raise HexError
+
+pub fn decode_into(BytesView, FixedArray[Byte], offset? : Int32, simd? : Bool) -> Int32 raise HexError
+
+pub fn encode(BytesView, uppercase? : Bool, simd? : Bool) -> String
+
+pub fn encode_bytes(BytesView, uppercase? : Bool, simd? : Bool) -> Bytes
+
+pub fn is_valid(BytesView, simd? : Bool) -> Bool
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror HexError {
+  OddLength(length~ : Int32)
+  InvalidByte(offset~ : Int32, byte~ : Byte)
+  InvalidBuffer(offset~ : Int32, required~ : Int32, length~ : Int32)
+}
+pub fn HexError::to_string(Self) -> String
+pub impl Show for HexError
+
+// Types and methods
+
+// Type aliases
+
+// Traits

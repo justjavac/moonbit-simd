@@ -1,0 +1,40 @@
+// Generated file, DON'T EDIT IT
+package "justjavac/jsonscan"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn skip_whitespace(BytesView, start? : Int32, simd? : Bool) -> Int32
+
+pub fn structural_positions(BytesView, simd? : Bool) -> Array[Int32] raise ScanError
+
+pub fn unescape(BytesView, simd? : Bool) -> String raise UnescapeError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror ScanError {
+  UnclosedString(Int32)
+}
+pub fn ScanError::to_string(Self) -> String
+pub impl Show for ScanError
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror UnescapeError {
+  NotStringLiteral
+  UnclosedString
+  TrailingCharacters(Int32)
+  InvalidEscape(Int32)
+  InvalidControlChar(Int32)
+  InvalidSurrogate(Int32)
+  InvalidUtf8(Int32)
+}
+pub fn UnescapeError::to_string(Self) -> String
+pub impl Show for UnescapeError
+
+// Types and methods
+
+// Type aliases
+
+// Traits

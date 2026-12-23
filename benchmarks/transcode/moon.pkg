@@ -1,0 +1,9 @@
+import {
+  "justjavac/transcode",
+  "moonbitlang/core/encoding/utf16" @core_utf16,
+  "moonbitlang/core/encoding/utf8" @core_utf8,
+  "moonbitlang/core/bench",
+  "moonbitlang/core/env",
+} for "wbtest"
+
+supported_targets = "native + wasm + wasm-gc + js"

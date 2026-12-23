@@ -1,0 +1,39 @@
+MIT License
+
+Copyright (c) 2026 justjavac
+Copyright © 2020-present Max Bachmann
+Copyright © 2011 Adam Cohen
+
+This library adapts algorithms and bit-parallel Levenshtein kernels from the
+Python package RapidFuzz 4.0.1 (https://github.com/rapidfuzz/RapidFuzz), tag
+v4.0.1, revision 9357ccc947b138149f39ef36a0cb0a31d8e008af, PyPI sdist
+rapidfuzz-4.0.1.tar.gz (sha256
+e8605966c19d216f498e28e8f52ff9f9446dfb2df75666869bf5a8140d50216a). The adapted
+code lives in the sdist's vendored rapidfuzz-cpp headers at
+extern/rapidfuzz-cpp/rapidfuzz/distance/Levenshtein_impl.hpp,
+extern/rapidfuzz-cpp/rapidfuzz/distance/Levenshtein.hpp,
+extern/rapidfuzz-cpp/rapidfuzz/details/PatternMatchVector.hpp,
+extern/rapidfuzz-cpp/rapidfuzz/details/GrowingHashmap.hpp,
+extern/rapidfuzz-cpp/rapidfuzz/details/simd.hpp, and
+extern/rapidfuzz-cpp/rapidfuzz/details/simd_sse2.hpp, with reference semantics
+cross-checked against src/rapidfuzz/distance/Levenshtein.py and
+src/rapidfuzz/distance/Levenshtein_py.py. Those files were originally licensed
+under the MIT license reproduced below.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

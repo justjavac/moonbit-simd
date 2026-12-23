@@ -1,0 +1,15 @@
+// Generated file, DON'T EDIT IT
+package "justjavac/simsort"
+
+// Values
+pub fn sort(Array[Int32], simd? : Bool) -> Unit
+
+pub fn sort_u32(Array[UInt32], simd? : Bool) -> Unit
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

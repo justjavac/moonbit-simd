@@ -1,0 +1,9 @@
+import {
+  "justjavac/hex",
+  "moonbitlang/core/encoding/hex" @core_hex,
+  "moonbitstack/moonbase/base16" @moonbase,
+  "moonbitlang/core/bench",
+  "moonbitlang/core/env",
+} for "wbtest"
+
+supported_targets = "native + wasm + wasm-gc + js"

@@ -188,3 +188,101 @@ implementation order and saves a distinct local artifact. Render a local run
 with `moon run scripts/benchmark_report.mbtx --local wc _build/benchmarks/wc/linux.json _build/wc-report`.
 The [word-count benchmark report](../wc/BENCHMARK.md) summarizes the selected CI
 snapshot.
+
+## Hex codec
+
+The [hex adapters](hex) compare `justjavac/hex` scalar and SIMD requests with
+bundled core `encoding/hex` and `moonbitstack/moonbase/base16`, plus an independent
+validator reference. Decode passes each package its native zero-conversion view
+(`BytesView` for ours and moonbase, prepared `StringView` for core); results are
+checked against an independent reference before timing. See the
+[hex report](../hex/BENCHMARK.md).
+
+## XXH32 and XXH64
+
+The [xxhash adapters](xxhash) compare scalar and SIMD-request calls with
+`moonbitstack/mooncrypt/sum/xxhash` and `tonyfettes/xxh64`, plus streaming updates.
+`tonyfettes` takes owned `Bytes`, so its adapter's `to_owned()` materialization
+stays inside the timer. Vector stripe kernels are implemented and parity-tested
+but disabled in default dispatch because measured vector chains lost to four-way
+scalar unrolling. See the [xxhash report](../xxhash/BENCHMARK.md).
+
+## BLAKE3
+
+The [BLAKE3 adapters](blake3) compare `justjavac/blake3` scalar and SIMD requests
+with `moonbitstack/mooncrypt/hash/blake3` on one-shot hashing, XOF output, and
+streaming writes with fixed prepared chunk sizes. All adapters take `BytesView`
+directly and match expected digests before timing. See the
+[BLAKE3 report](../blake3/BENCHMARK.md).
+
+## ChaCha20
+
+The [ChaCha20 adapters](chacha20) compare `justjavac/chacha20` scalar and SIMD
+requests with `moonbitstack/mooncrypt/cipher/chacha20` on keystream XOR, XOR with
+key setup included symmetrically, and single-block generation. RFC 8439 and
+upstream vectors plus an independent reference verify every adapter before
+timing. See the [ChaCha20 report](../chacha20/BENCHMARK.md).
+
+## CSV parsing and separator indexing
+
+The [CSV adapters](csv) compare strict RFC 4180 `parse` against bundled core
+`encoding/csv` on identical CSV content (ours reads `BytesView`, core receives a
+pre-decoded `StringView` with no timed conversion) and measure `find_separators`
+against an independent scalar index scanner. All outputs are compared cell by
+cell or index by index before timing. See the [CSV report](../csv/BENCHMARK.md).
+
+## SIMD sorting networks
+
+The [simsort adapters](simsort) compare `sort` and `sort_u32` with `simd=false`
+and `simd=true` against core `Array.sort()` on `Int32` and `UInt32`. Each timed
+callback copies a prepared array with `fresh_copy` inside timing, sorts in place,
+and calls `bench.keep`, identically for all three labels. `<size>` is the element
+count (4 bytes per element), not byte length. The 66-case inventory (22 workloads
+times 3 labels) covers random, sorted, reverse-sorted, and heavy-duplicate
+distributions plus unsigned random/reverse cases. See the
+[simsort report](../simsort/BENCHMARK.md).
+
+## Edit distance
+
+The [levenshtein adapters](levenshtein) compare `distance` and `distance_within`
+with `simd=false` and `simd=true` against core `diff` Levenshtein routines on the
+same UTF-16 `String` inputs and the same `k` thresholds. Results are asserted
+equal before timing. The 45-case inventory (15 workloads times 3 labels) covers
+ASCII and Unicode strings, substitution/insertion mixes, and within-threshold
+match/reject cases; `<param>` carries `k` for `within-*` workloads. See the
+[levenshtein report](../levenshtein/BENCHMARK.md).
+
+## JSON structural scan and unescape
+
+The [jsonscan adapters](jsonscan) measure three families with family-specific
+labels: `struct-*` compares `structural_positions` with an independent byte-wise
+state-machine `reference`; `ws-*` compares `skip_whitespace` with core
+`StringView.trim_start` skipped length on `core`; `unesc-*` compares `unescape`
+from a UTF-8 `BytesView` with core JSON `parse` extracting `Json::String` from a
+pre-decoded `StringView` on `core`. Core receives UTF-16 text without timed UTF-8
+decoding while `unescape` decodes from UTF-8 bytes; this asymmetry is reported
+explicitly. The inventory has 45 cases. See the
+[jsonscan report](../jsonscan/BENCHMARK.md).
+
+## UTF-8 / UTF-16LE transcoding
+
+The [transcode adapters](transcode) compare `utf8_to_utf16le`, `utf16le_to_utf8`,
+`is_valid_utf16le`, and `utf8_length_from_utf16le` with `simd=false` and
+`simd=true` against bundled core `encoding/utf8` and `encoding/utf16` codecs.
+Core conversions allocate an intermediate `String` (or full output for
+validation and length adapters) inside timing; ours are zero-extra-copy on
+success. `<size>` is view byte length and `<param>` is view byte offset (`0` or
+`1`). The 60-case inventory (20 workloads times 3 labels) covers ASCII, Latin,
+CJK, emoji, mixed scripts, and invalid tails. See the
+[transcode report](../transcode/BENCHMARK.md).
+
+## SwissTable hash map
+
+The [hashbrown adapters](hashbrown) compare `HashMap` (`Int` and `String` keys)
+with `simd=false` and `simd=true` against core `HashMap` created with matching
+initial capacity. Operations cover hit/miss lookup, `contains`, insert/build,
+mixed insert-remove, forced 16-bucket hash collisions, and string keys at sizes
+64, 1024, and 16384. The 48-case inventory (16 workloads times 3 labels) builds
+identical prepared key sets outside timing; hit/miss lookups run over prepared
+probe sequences inside timing and keep accumulators observable with `bench.keep`.
+See the [hashbrown report](../hashbrown/BENCHMARK.md).

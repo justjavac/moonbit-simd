@@ -1,0 +1,30 @@
+MIT License
+
+Copyright (c) 2026 justjavac
+Copyright (c) 2016 Amanieu d'Antras
+
+This library adapts SwissTable group matching, bitmask iteration, control tags,
+and probe/insert/resize algorithms from hashbrown 0.17.2
+(https://github.com/rust-lang/hashbrown), revision
+838464314d0fac9e797c9dc1da99e5a4c07c54ae, originally licensed under
+MIT OR Apache-2.0; the MIT license option is chosen here. Adapted upstream
+files: src/control/tag.rs, src/control/bitmask.rs, src/control/group/sse2.rs,
+src/raw.rs, and src/map.rs.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

@@ -1,0 +1,37 @@
+BLAKE3
+Package: blake3 (crates.io package "blake3", crates/blake3 in the repository)
+Version: 1.8.9
+Repository: https://github.com/BLAKE3-team/BLAKE3
+path_in_vcs: crates/blake3
+Revision: 3d2992d47ca48a023da9f20dd458d1dadc3ab895
+Upstream license expression: CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception
+Chosen upstream license for adapted portions: CC0-1.0 (full text in LICENSE-CC0)
+Original MoonBit contributions: MIT (see LICENSE)
+
+This MoonBit module adapts upstream BLAKE3 code and algorithms from:
+
+- crates/blake3/src/lib.rs: constants (`OUT_LEN`, `BLOCK_LEN`, `CHUNK_LEN`,
+  `MAX_DEPTH`, `IV`, domain flags `CHUNK_START`, `CHUNK_END`, `PARENT`, `ROOT`),
+  `Output`, `ChunkState` (`update`, `output`, `start_flag`), `parent_node_output`,
+  `hash_all_at_once`, subtree-to-parent top-two chaining value handling,
+  and `Hasher` (`update`, lazy `merge_cv_stack` / `push_cv`, `final_output`,
+  `reset`, `clone` semantics adapted to explicit `copy()`). Root XOF output-block
+  counter handling also follows `OutputReader` / `Output::root_output_block`.
+- crates/blake3/src/portable.rs: scalar `g`, `round`, `compress_pre`, and
+  `compress_xof` (16-word feed-forward: `state[i] ^ state[i+8]` for words 0..7 and
+  `state[i+8] ^ cv[i]` for words 8..15). Ported in `blake3/scalar.mbt`.
+- crates/blake3/src/rust_sse2.rs and crates/blake3/src/wasm32_simd.rs:
+  single-state row SIMD compression approach (`compress_pre`, `g1`, `g2`,
+  rotation strategies) and four-way parallel SIMD compression (`hash4`,
+  `hash4` lane layout, `hash_many` batching, lane counter loading) adapted to
+  portable MoonBit `V128` `i32x4` intrinsics. Ported in `blake3/simd.mbt`
+  (per-lane word gathers instead of non-SSSE3 byte-shuffle transpose, and
+  store/load lane rotations on native).
+
+Adaptation notes: keyed hashing, key derivation, multithreading (`rayon`),
+memory mapping, Rust `OutputReader` cursor objects, and architecture-specific
+AVX2/AVX-512/NEON backends are outside this module's scope. Subtree reduction to
+two child chaining values uses bottom-up adjacent pairing with odd carry
+(mathematically the same canonical `left_subtree_len` tree) instead of
+`compress_subtree_wide` recursion. See `README.md` for details and `LICENSE-CC0`
+for the CC0-1.0 public-domain dedication text.

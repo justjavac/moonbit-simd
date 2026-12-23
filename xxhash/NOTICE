@@ -1,0 +1,27 @@
+xxHash v0.8.4
+Author: Yann Collet
+Repository: https://github.com/Cyan4973/xxHash
+Revision: c87183a77d67f7d37e3d2d1b7eaac5e7c695e4f0
+Copyright: Copyright (c) 2012-2021 Yann Collet (LICENSE file);
+           Copyright (C) 2012-2023 Yann Collet (xxhash.h header notice)
+License: BSD 2-Clause License (see LICENSE-BSD; upstream LICENSE copied verbatim)
+Specification document: doc/xxhash_spec.md v0.2.0, Copyright (c) Yann Collet,
+distributed under its document permission notice.
+
+This module adapts the XXH32 and XXH64 algorithms and state management of
+xxhash.h: prime constants (XXH_PRIME32_1..5, XXH_PRIME64_1..5), XXH32_initAccs,
+XXH32_round, XXH32_avalanche, XXH32_consumeLong, XXH32_mergeAccs,
+XXH32_finalize, XXH32_endian_align, XXH32_reset, XXH32_update, XXH32_digest,
+XXH64_initAccs, XXH64_round, XXH64_mergeRound, XXH64_avalanche,
+XXH64_consumeLong, XXH64_mergeAccs, XXH64_finalize, XXH64_endian_align,
+XXH64_reset, XXH64_update, XXH64_digest, and state copy behavior, following
+doc/xxhash_spec.md. Official sanity vectors in tests are selected from
+tests/sanity_test_vectors.h computed over the upstream fillTestBuffer
+generator from tests/sanity_test.c.
+
+The MoonBit port uses pure MoonBit and core SIMD types (no C or FFI), bounds all
+loads to the supplied BytesView, tracks total byte length in UInt64, provides
+non-mutating value() snapshots and independent deep copy(), and uses measured
+backend dispatch (four scalar lanes by default; optional i32x4 / i64x2 stripe
+kernels on native and wasm). XXH3, XXH128, and canonical byte-order conversion
+helpers are outside the port's scope.

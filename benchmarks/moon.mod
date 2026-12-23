@@ -8,7 +8,7 @@ repository = "https://github.com/justjavac/moonbit-simd"
 
 license = "MIT"
 
-description = "Development-only CRC32, WHATWG URL, UTF-8, Base64, decimal integer, extrema, UUID, Ryu, byte-search, word-count, and pinyin benchmarks"
+description = "Development-only SIMD library comparison benchmarks"
 
 preferred_target = "native"
 
@@ -45,4 +45,15 @@ import {
   "f4ah6o/uuidm@0.2.1",
   "moonbitstack/moonuuid@0.2.1",
   "wulisususu/moonuuid@0.1.0",
+  "justjavac/hex@0.1.0",
+  "justjavac/xxhash@0.1.0",
+  "justjavac/blake3@0.1.0",
+  "justjavac/chacha20@0.1.0",
+  "justjavac/csv@0.1.0",
+  "justjavac/simsort@0.1.0",
+  "justjavac/levenshtein@0.1.0",
+  "justjavac/jsonscan@0.1.0",
+  "justjavac/transcode@0.1.0",
+  "justjavac/hashbrown@0.1.0",
+  "tonyfettes/xxh64@0.1.0",
 }

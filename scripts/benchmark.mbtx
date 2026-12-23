@@ -992,6 +992,7 @@ async fn main {
     wc_must_reject(() => {
       validate_bytecount_inventory(bytecount_cases[:29].to_owned())
     })
+    port_inventory_self_test()
     println("Benchmark collector inventory self-test passed")
     return
   }
@@ -1013,7 +1014,8 @@ async fn main {
     [
       "crc32", "url", "utf8", "base64", "atoi", "argminmax", "uuid", "ryu", "memchr",
       "wc", "bytecount", "string", "pinyin",
-    ]
+    ] +
+    port_module_dirs
   } else {
     requested
   }
@@ -1058,6 +1060,10 @@ async fn main {
       (
         package_dir == "pinyin" &&
         environment("PINYIN_BENCHMARK_REVERSE") == "1"
+      ) ||
+      (
+        is_port_module(package_dir) &&
+        environment(port_reverse_env(package_dir)) == "1"
       )
     let log_directory = "\{directory}/\{os}" +
       (if reversed { "-reversed" } else { "" })
@@ -1104,7 +1110,8 @@ async fn main {
         package_dir == "wc" ||
         package_dir == "string" ||
         package_dir == "bytecount" ||
-        package_dir == "pinyin" {
+        package_dir == "pinyin" ||
+        is_port_module(package_dir) {
         [
           "-C",
           "benchmarks",
@@ -1152,6 +1159,9 @@ async fn main {
         )
       }
       let records = summaries(stdout)
+      if is_port_module(package_dir) {
+        validate_port_annotate(package_dir, records)
+      }
       if package_dir == "ryu" {
         validate_ryu_inventory(records)
       }
@@ -1480,6 +1490,8 @@ async fn main {
             "api": "decode(BytesView, ignore_bom=false), including UTF-16 allocation",
           },
         ]
+      } else if is_port_module(package_dir) {
+        port_comparison_deps(package_dir, toolchain)
       } else {
         [
           {
@@ -1573,6 +1585,8 @@ async fn main {
           "license": "MIT",
           "timed": false,
         }
+      } else if is_port_module(package_dir) {
+        port_upstream(package_dir)
       } else {
         Json::null()
       },
@@ -1666,6 +1680,8 @@ async fn main {
           "timed": "Public formatting/allocation or parsing, core layout/narrowing adaptations, optional-bit results, callback dispatch, and bench.keep",
           "simd": false,
         }
+      } else if is_port_module(package_dir) {
+        port_workload_metadata(package_dir, reversed)
       } else {
         Json::null()
       },
@@ -1841,4 +1857,816 @@ fn wc_inventory_self_test() -> Unit raise {
   wc_must_reject(() => annotate_wc(changed))
   changed[0] = cases[1]
   wc_must_reject(() => annotate_wc(changed))
+}
+
+///|
+let port_module_dirs : Array[String] = [
+  "hex", "xxhash", "blake3", "chacha20", "csv", "simsort", "levenshtein", "jsonscan",
+  "transcode", "hashbrown",
+]
+
+///|
+fn is_port_module(dir : String) -> Bool {
+  port_module_dirs.contains(dir)
+}
+
+///|
+fn port_reverse_env(dir : String) -> String raise {
+  match dir {
+    "hex" => "HEX_BENCHMARK_REVERSE"
+    "xxhash" => "XXHASH_BENCHMARK_REVERSE"
+    "blake3" => "BLAKE3_BENCHMARK_REVERSE"
+    "chacha20" => "CHACHA20_BENCHMARK_REVERSE"
+    "csv" => "CSV_BENCHMARK_REVERSE"
+    "levenshtein" => "LEVENSHTEIN_BENCHMARK_REVERSE"
+    "hashbrown" => "HASHBROWN_BENCHMARK_REVERSE"
+    "simsort" => "SIMSORT_BENCHMARK_REVERSE"
+    "jsonscan" => "JSONSCAN_BENCHMARK_REVERSE"
+    "transcode" => "TRANSCODE_BENCHMARK_REVERSE"
+    other => fail("Unknown port module for reverse env: \{other}")
+  }
+}
+
+///|
+fn port_expected_count(dir : String) -> Int32 raise {
+  match dir {
+    "hex" => 112
+    "xxhash" => 60
+    "blake3" => 42
+    "chacha20" => 33
+    "csv" => 72
+    "levenshtein" => 45
+    "hashbrown" => 48
+    "simsort" => 66
+    "jsonscan" => 45
+    "transcode" => 60
+    other => fail("Unknown port module count: \{other}")
+  }
+}
+
+///|
+/// Independent exact case inventory and byte/parameter metadata per port module.
+fn port_inventory(dir : String) -> Map[String, Json] raise {
+  let cases : Map[String, Json] = Map([])
+  fn add_case(
+    workload : String,
+    impls : Array[String],
+    size : Int32,
+    param : Int32,
+    meta : Json,
+  ) -> Unit {
+    for implementation in impls {
+      cases["\{workload}:\{implementation}:\{size}:\{param}"] = meta
+    }
+  }
+  match dir {
+    "hex" => {
+      let encode_shapes : Array[(Int32, Int32)] = [
+        (16, 0),
+        (16, 1),
+        (64, 0),
+        (64, 1),
+        (4096, 0),
+        (4096, 1),
+        (1048576, 0),
+        (1048576, 1),
+      ]
+      for (size, off) in encode_shapes {
+        add_case(
+          "encode",
+          ["own-scalar", "own-simd", "core", "moonbase"],
+          size,
+          off,
+          {
+            "input_bytes": size,
+            "output_code_units": size * 2,
+            "input_offset": off,
+          },
+        )
+        add_case(
+          "encode_bytes",
+          ["own-scalar", "own-simd", "moonbase"],
+          size,
+          off,
+          { "input_bytes": size, "output_bytes": size * 2, "input_offset": off },
+        )
+      }
+      let text_shapes : Array[(Int32, Int32)] = [
+        (32, 0),
+        (32, 1),
+        (128, 0),
+        (128, 1),
+        (8192, 0),
+        (8192, 1),
+        (2097152, 0),
+        (2097152, 1),
+      ]
+      for (size, off) in text_shapes {
+        add_case(
+          "decode",
+          ["own-scalar", "own-simd", "core", "moonbase"],
+          size,
+          off,
+          { "input_bytes": size, "output_bytes": size / 2, "input_offset": off },
+        )
+        add_case(
+          "is_valid",
+          ["own-scalar", "own-simd", "reference"],
+          size,
+          off,
+          { "input_bytes": size, "input_offset": off },
+        )
+      }
+    }
+    "xxhash" => {
+      let xxh32_shapes : Array[(String, Int32, Int32)] = [
+        ("xxh32-short", 64, 0),
+        ("xxh32-short-offset", 64, 3),
+        ("xxh32-medium", 4096, 0),
+        ("xxh32-medium-offset", 4096, 1),
+        ("xxh32-bulk", 1048576, 0),
+        ("xxh32-bulk-offset", 1048576, 1),
+      ]
+      for (workload, size, off) in xxh32_shapes {
+        add_case(workload, ["own-scalar", "own-simd", "mooncrypt"], size, off, {
+          "input_bytes": size,
+          "input_offset": off,
+        })
+      }
+      let xxh64_shapes : Array[(String, Int32, Int32)] = [
+        ("xxh64-short", 64, 0),
+        ("xxh64-short-offset", 64, 3),
+        ("xxh64-medium", 4096, 0),
+        ("xxh64-medium-offset", 4096, 1),
+        ("xxh64-bulk", 1048576, 0),
+        ("xxh64-bulk-offset", 1048576, 1),
+      ]
+      for (workload, size, off) in xxh64_shapes {
+        add_case(
+          workload,
+          ["own-scalar", "own-simd", "mooncrypt", "tonyfettes"],
+          size,
+          off,
+          { "input_bytes": size, "input_offset": off },
+        )
+      }
+      let stream_shapes : Array[(String, Int32, Int32, Int32)] = [
+        ("stream31b-xxh32", 4096, 1, 31),
+        ("stream4k-xxh32", 1048576, 0, 4096),
+        ("stream64k-xxh32", 1048576, 0, 65536),
+        ("stream31b-xxh64", 4096, 1, 31),
+        ("stream4k-xxh64", 1048576, 0, 4096),
+        ("stream64k-xxh64", 1048576, 0, 65536),
+      ]
+      for (workload, size, off, chunk) in stream_shapes {
+        add_case(workload, ["own-scalar", "own-simd", "mooncrypt"], size, off, {
+          "input_bytes": size,
+          "input_offset": off,
+          "chunk_bytes": chunk,
+        })
+      }
+    }
+    "blake3" => {
+      for
+        (size, off) in [
+          (64, 0),
+          (1024, 0),
+          (4096, 0),
+          (65536, 0),
+          (1048576, 0),
+          (1048576, 1),
+        ] {
+        add_case("hash", ["own-scalar", "own-simd", "mooncrypt"], size, off, {
+          "input_bytes": size,
+          "input_offset": off,
+        })
+      }
+      for
+        (size, out_len) in [(4096, 64), (4096, 256), (65536, 64), (65536, 256)] {
+        add_case(
+          "xof",
+          ["own-scalar", "own-simd", "mooncrypt"],
+          size,
+          out_len,
+          { "input_bytes": size, "output_bytes": out_len, "input_offset": 0 },
+        )
+      }
+      for
+        (size, chunk) in [
+          (65536, 1024),
+          (65536, 4096),
+          (1048576, 1024),
+          (1048576, 4096),
+        ] {
+        add_case(
+          "stream",
+          ["own-scalar", "own-simd", "mooncrypt"],
+          size,
+          chunk,
+          { "input_bytes": size, "chunk_bytes": chunk, "input_offset": 0 },
+        )
+      }
+    }
+    "chacha20" => {
+      for
+        (size, off) in [
+          (64, 0),
+          (256, 0),
+          (4096, 0),
+          (65536, 0),
+          (1048576, 0),
+          (4096, 1),
+          (1048576, 1),
+        ] {
+        add_case("stream", ["own-scalar", "own-simd", "mooncrypt"], size, off, {
+          "input_bytes": size,
+          "input_offset": off,
+        })
+      }
+      for (size, off) in [(4096, 0), (1048576, 0)] {
+        add_case(
+          "setup-xor",
+          ["own-scalar", "own-simd", "mooncrypt"],
+          size,
+          off,
+          { "input_bytes": size, "input_offset": off },
+        )
+      }
+      for counter in [0, 1] {
+        add_case(
+          "block",
+          ["own-scalar", "own-simd", "mooncrypt"],
+          64,
+          counter,
+          { "input_bytes": 0, "output_bytes": 64, "counter_value": counter },
+        )
+      }
+    }
+    "csv" => {
+      let corpora : Array[(String, Int32)] = [
+        ("csv-short", 48),
+        ("csv-4k", 4109),
+        ("csv-unquoted-4k", 4108),
+        ("csv-quoted-4k", 4149),
+        ("csv-64k", 65581),
+        ("csv-1m", 1048617),
+      ]
+      for (label, size) in corpora {
+        for off in [0, 1] {
+          add_case(
+            "parse-" + label,
+            ["own-scalar", "own-simd", "core"],
+            size,
+            off,
+            { "input_bytes": size, "input_offset": off },
+          )
+          add_case(
+            "separators-" + label,
+            ["own-scalar", "own-simd", "reference"],
+            size,
+            off,
+            { "input_bytes": size, "input_offset": off },
+          )
+        }
+      }
+    }
+    "levenshtein" => {
+      let dist_shapes : Array[(String, Int32)] = [
+        ("dist-ascii-16", 16),
+        ("dist-ascii-64", 65),
+        ("dist-ascii-128", 129),
+        ("dist-ascii-512", 516),
+        ("dist-ascii-2k", 2066),
+        ("dist-random-256", 256),
+        ("dist-similar-2k", 2048),
+        ("dist-mixed-64", 70),
+        ("dist-cjk-512", 512),
+      ]
+      for (workload, size) in dist_shapes {
+        add_case(workload, ["own-scalar", "own-simd", "core"], size, 0, {
+          "input_code_units": size,
+          "input_utf16_storage_bytes": size * 2,
+        })
+      }
+      let within_shapes : Array[(String, Int32, Int32)] = [
+        ("within-close-128", 128, 12),
+        ("within-far-128", 128, 10),
+        ("within-far-2k", 2048, 20),
+        ("within-exact-512", 512, 20),
+        ("within-close-64", 64, 4),
+        ("within-wide-512", 512, 40),
+      ]
+      for (workload, size, k) in within_shapes {
+        add_case(workload, ["own-scalar", "own-simd", "core"], size, k, {
+          "input_code_units": size,
+          "input_utf16_storage_bytes": size * 2,
+          "max_distance": k,
+        })
+      }
+    }
+    "hashbrown" => {
+      let key_shapes : Array[(String, Int32)] = [
+        ("int-hit", 64),
+        ("int-hit", 16384),
+        ("int-miss", 64),
+        ("int-miss", 16384),
+        ("int-contains", 16384),
+        ("int-build", 64),
+        ("int-build", 16384),
+        ("int-mixed", 16384),
+        ("collide-hit", 1024),
+        ("collide-build", 1024),
+        ("str-hit", 64),
+        ("str-hit", 16384),
+        ("str-miss", 64),
+        ("str-miss", 16384),
+        ("str-build", 64),
+        ("str-build", 16384),
+      ]
+      for (workload, n) in key_shapes {
+        add_case(workload, ["own-scalar", "own-simd", "core"], n, 0, {
+          "key_count": n,
+        })
+      }
+    }
+    "simsort" => {
+      for w in ["random", "sorted", "rev", "dups"] {
+        for size in [32, 256, 4096, 65536] {
+          add_case(w, ["own-scalar", "own-simd", "core"], size, 0, {
+            "element_count": size,
+            "input_bytes": size * 4,
+          })
+        }
+      }
+      for w in ["u32-random", "u32-rev"] {
+        for size in [32, 4096, 65536] {
+          add_case(w, ["own-scalar", "own-simd", "core"], size, 0, {
+            "element_count": size,
+            "input_bytes": size * 4,
+          })
+        }
+      }
+    }
+    "jsonscan" => {
+      for
+        (workload, size, off) in [
+          ("struct-compact-4k", 4096, 0),
+          ("struct-pretty-64k", 65536, 0),
+          ("struct-strings-64k", 65536, 0),
+          ("struct-1m", 1048576, 0),
+          ("struct-offset1-64k", 65536, 1),
+        ] {
+        add_case(workload, ["own-scalar", "own-simd", "reference"], size, off, {
+          "input_bytes": size,
+          "input_offset": off,
+        })
+      }
+      for
+        (workload, size, off, ws_bytes) in [
+          ("ws-pure-spaces-512", 512, 0, 512),
+          ("ws-pure-mixed-64k", 65536, 1, 65536),
+          ("ws-early-12", 19, 1, 12),
+          ("ws-early-4k", 4103, 1, 4096),
+        ] {
+        add_case(workload, ["own-scalar", "own-simd", "core"], size, off, {
+          "input_bytes": size,
+          "skipped_whitespace_bytes": ws_bytes,
+          "input_offset": off,
+        })
+      }
+      for
+        (workload, size, off) in [
+          ("unesc-short-plain-32", 32, 0),
+          ("unesc-mixed-4k", 4096, 1),
+          ("unesc-ascii-64k", 65536, 0),
+          ("unesc-freq-esc-64k", 65536, 1),
+          ("unesc-unicode-16k", 16384, 1),
+          ("unesc-surrogate-16k", 16384, 0),
+        ] {
+        add_case(workload, ["own-scalar", "own-simd", "core"], size, off, {
+          "input_bytes": size,
+          "input_offset": off,
+        })
+      }
+    }
+    "transcode" =>
+      for
+        (workload, size, off) in [
+          ("u8-to-u16-ascii-4k", 4096, 0),
+          ("u8-to-u16-latin-4k", 4096, 1),
+          ("u8-to-u16-cjk-4k", 4096, 0),
+          ("u8-to-u16-emoji-4k", 4096, 0),
+          ("u8-to-u16-mixed-64k", 65536, 1),
+          ("u8-to-u16-ascii-1m", 1048576, 0),
+          ("u16-to-u8-ascii-8k", 8192, 0),
+          ("u16-to-u8-latin-8k", 8192, 1),
+          ("u16-to-u8-cjk-12k", 12288, 0),
+          ("u16-to-u8-emoji-8k", 8192, 0),
+          ("u16-to-u8-mixed-128k", 131072, 1),
+          ("u16-to-u8-ascii-1m", 1048576, 0),
+          ("validate-16le-ascii-8k", 8192, 0),
+          ("validate-16le-surrogate-pairs-16k", 16384, 0),
+          ("validate-16le-mixed-64k", 65536, 1),
+          ("validate-16le-bad-tail-64k", 65536, 0),
+          ("u16-utf8-len-ascii-8k", 8192, 0),
+          ("u16-utf8-len-cjk-12k", 12288, 0),
+          ("u16-utf8-len-emoji-8k", 8192, 0),
+          ("u16-utf8-len-mixed-64k", 65536, 1),
+        ] {
+        add_case(workload, ["own-scalar", "own-simd", "core"], size, off, {
+          "input_bytes": size,
+          "input_offset": off,
+        })
+      }
+    other => fail("Unknown port inventory: \{other}")
+  }
+  cases
+}
+
+///|
+/// Rejects missing, duplicate, or substituted cases and attaches exact byte metadata.
+fn validate_port_annotate(dir : String, records : Array[Json]) -> Unit raise {
+  let expected = port_inventory(dir)
+  guard records.length() == expected.length() &&
+    expected.length() == port_expected_count(dir) else {
+    fail(
+      "Expected \{port_expected_count(dir)} \{dir} cases, got \{records.length()}",
+    )
+  }
+  for record in records {
+    match record {
+      Object(fields) => {
+        guard fields.get("name") is Some(String(name)) else {
+          fail("Missing \{dir} benchmark case name")
+        }
+        guard expected.get(name) is Some(Object(metadata)) else {
+          fail("Unexpected or duplicate \{dir} case: \{name}")
+        }
+        expected.remove(name)
+        for (key, value) in metadata {
+          fields[key] = value
+        }
+      }
+      _ => fail("Malformed \{dir} benchmark record")
+    }
+  }
+  guard expected.is_empty() else { fail("Incomplete \{dir} case inventory") }
+}
+
+///|
+/// Verifies collector inventories accept complete sets and reject corrupted sets.
+fn port_inventory_self_test() -> Unit raise {
+  for dir in port_module_dirs {
+    let inv = port_inventory(dir)
+    assert_eq(inv.length(), port_expected_count(dir))
+    let cases = inv.iter().map(entry => ({ "name": entry.0 } : Json)).to_array()
+    validate_port_annotate(dir, cases)
+    wc_must_reject(() => {
+      validate_port_annotate(dir, cases[:cases.length() - 1].to_owned())
+    })
+    let changed = cases.copy()
+    changed[0] = ({ "name": "bogus-workload:own-simd:1:0" } : Json)
+    wc_must_reject(() => validate_port_annotate(dir, changed))
+    let duplicate = cases.copy()
+    duplicate[1] = duplicate[0]
+    wc_must_reject(() => validate_port_annotate(dir, duplicate))
+  }
+}
+
+///|
+fn port_comparison_deps(dir : String, _toolchain : String) -> Json raise {
+  match dir {
+    "hex" =>
+      [
+        {
+          "label": "core",
+          "package": "moonbitlang/core/encoding/hex",
+          "version": "bundled with recorded moonc",
+          "license": "Apache-2.0",
+          "api": "encode(BytesView) on encode cases and decode(StringView) on prepared StringView for decode cases (no timed conversion)",
+        },
+        {
+          "label": "moonbase",
+          "package": "moonbitstack/moonbase/base16",
+          "version": "0.5.1",
+          "license": "Apache-2.0",
+          "api": "encode(BytesView, kind=Lower), encode_bytes(BytesView, kind=Lower), decode_bytes(BytesView, whitespace=false) on BytesView",
+        },
+        {
+          "label": "reference",
+          "package": "justjavac/benchmarks/hex",
+          "version": "0.1.0",
+          "license": "MIT",
+          "api": "Independent scalar spec parity/digit validator for is_valid cases only",
+        },
+      ]
+    "xxhash" =>
+      [
+        {
+          "label": "mooncrypt",
+          "package": "moonbitstack/mooncrypt/sum/xxhash",
+          "version": "0.5.2",
+          "license": "Apache-2.0",
+          "api": "xxhash(BytesView, kind=Xxh32|Xxh64, seed=...) and Xxh streaming new/update/value on BytesView",
+        },
+        {
+          "label": "tonyfettes",
+          "package": "tonyfettes/xxh64",
+          "version": "0.1.0",
+          "license": "BSD-2-Clause",
+          "api": "xxh64(Bytes, seed=...) on XXH64 one-shot cases only; adapter includes timed data.to_owned() materialization per call",
+        },
+      ]
+    "blake3" =>
+      [
+        {
+          "label": "mooncrypt",
+          "package": "moonbitstack/mooncrypt/hash/blake3",
+          "version": "0.5.2",
+          "license": "Apache-2.0",
+          "api": "hash(BytesView), blake3(BytesView, len=...), Hasher::new/write/finish on BytesView with no input conversion",
+        },
+      ]
+    "chacha20" =>
+      [
+        {
+          "label": "mooncrypt",
+          "package": "moonbitstack/mooncrypt/cipher/chacha20",
+          "version": "0.5.2",
+          "license": "Apache-2.0",
+          "api": "Cipher::new(key).xor(nonce=..., data, counter=...), Cipher::block(counter, nonce); prebuilt Cipher on stream/block, new inside timer on setup-xor",
+        },
+      ]
+    "csv" =>
+      [
+        {
+          "label": "core",
+          "package": "moonbitlang/core/encoding/csv",
+          "version": "bundled with recorded moonc",
+          "license": "Apache-2.0",
+          "api": "decode(StringView, fields_per_record=Variable) on prepared StringView for parse-* cases only (ours receives BytesView)",
+        },
+        {
+          "label": "reference",
+          "package": "justjavac/benchmarks/csv",
+          "version": "0.1.0",
+          "license": "MIT",
+          "api": "Independent scalar byte-by-byte quote-parity state machine for separators-* cases only",
+        },
+      ]
+    "levenshtein" =>
+      [
+        {
+          "label": "core",
+          "package": "moonbitlang/core/diff",
+          "version": "bundled with recorded moonc",
+          "license": "Apache-2.0",
+          "api": "edit_distance_str(a, b) for dist-* and edit_distance_str_within(a, b, max_distance=...) for within-* on identical borrowed StringView",
+        },
+      ]
+    "hashbrown" =>
+      [
+        {
+          "label": "core",
+          "package": "moonbitlang/core/hashmap",
+          "version": "bundled with recorded moonc",
+          "license": "Apache-2.0",
+          "api": "HashMap::HashMap([], capacity=n), set, get, contains, remove, length (non-deprecated HashMap API) on identical prepared key/value arrays",
+        },
+      ]
+    "simsort" =>
+      [
+        {
+          "label": "core",
+          "package": "moonbitlang/core/builtin",
+          "version": "bundled with recorded moonc",
+          "license": "Apache-2.0",
+          "api": "Array::sort() on a symmetric fresh Array copy of the prepared source (fresh_copy + in-place sort + bench.keep timed identically for all three labels)",
+        },
+      ]
+    "jsonscan" =>
+      [
+        {
+          "label": "core",
+          "package": "moonbitlang/core/builtin",
+          "version": "bundled with recorded moonc",
+          "license": "Apache-2.0",
+          "workloads": "ws-* workloads only",
+          "api": "StringView.trim_start with chars set to the four JSON whitespace characters (skipped code-unit count equals skipped byte count on pure ASCII inputs)",
+        },
+        {
+          "label": "core",
+          "package": "moonbitlang/core/json",
+          "version": "bundled with recorded moonc",
+          "license": "Apache-2.0",
+          "workloads": "unesc-* workloads only",
+          "api": "core JSON parse on prepared StringView extracting Json.String (core receives pre-decoded UTF-16 StringView; ours decodes raw BytesView)",
+        },
+        {
+          "label": "reference",
+          "package": "justjavac/benchmarks/jsonscan",
+          "version": "0.1.0",
+          "license": "MIT",
+          "workloads": "struct-* workloads only",
+          "api": "Independent byte-by-byte in_string/escaped state machine returning structural positions",
+        },
+      ]
+    "transcode" =>
+      [
+        {
+          "label": "core",
+          "package": "moonbitlang/core/encoding/utf16",
+          "companion_package": "moonbitlang/core/encoding/utf8",
+          "version": "bundled with recorded moonc",
+          "license": "Apache-2.0",
+          "api": "u8-to-u16: utf16.encode(utf8.decode(view, ignore_bom=false), bom=false, Little); u16-to-u8: utf8.encode(utf16.decode(view, ignore_bom=false, Little), bom=false); validate-16le: utf16.decode success Bool (allocates String on valid inputs); u16-utf8-len: utf8.encode(utf16.decode(...)).length() (full decode+encode allocation for length only)",
+        },
+      ]
+    other => fail("Unknown port comparison deps: \{other}")
+  }
+}
+
+///|
+fn port_upstream(dir : String) -> Json raise {
+  match dir {
+    "hex" =>
+      {
+        "package": "hex-simd",
+        "version": "0.8.0",
+        "repository": "https://github.com/Nugine/simd",
+        "path_in_vcs": "crates/hex-simd",
+        "companion_crate": "vsimd 0.8.0 (crates/vsimd)",
+        "revision": "d74c030d9dc4f3cae02146d1f497ff62726ef09a",
+        "license": "MIT",
+        "timed": false,
+      }
+    "xxhash" =>
+      {
+        "package": "xxHash",
+        "version": "v0.8.4",
+        "repository": "https://github.com/Cyan4973/xxHash",
+        "revision": "c87183a77d67f7d37e3d2d1b7eaac5e7c695e4f0",
+        "license": "BSD-2-Clause",
+        "timed": false,
+      }
+    "blake3" =>
+      {
+        "package": "blake3",
+        "version": "1.8.9",
+        "repository": "https://github.com/BLAKE3-team/BLAKE3",
+        "path_in_vcs": "crates/blake3",
+        "revision": "3d2992d47ca48a023da9f20dd458d1dadc3ab895",
+        "license": "CC0-1.0",
+        "timed": false,
+      }
+    "chacha20" =>
+      {
+        "package": "chacha20",
+        "version": "0.10.2",
+        "repository": "https://github.com/RustCrypto/stream-ciphers",
+        "path_in_vcs": "chacha20",
+        "revision": "6b236b758a0279f64d777797514813b2cb572c8b",
+        "license": "MIT",
+        "timed": false,
+      }
+    "csv" =>
+      {
+        "package": "simdcsv",
+        "version": "0.2.2",
+        "repository": "https://github.com/jagtesh/simdcsv",
+        "revision": "d4046e4f3375ee3fd53d81c5eee65420faed02d9",
+        "license": "Apache-2.0",
+        "timed": false,
+      }
+    "levenshtein" =>
+      {
+        "package": "rapidfuzz",
+        "version": "4.0.1",
+        "repository": "https://github.com/rapidfuzz/RapidFuzz",
+        "revision": "9357ccc947b138149f39ef36a0cb0a31d8e008af",
+        "sdist_sha256": "e8605966c19d216f498e28e8f52ff9f9446dfb2df75666869bf5a8140d50216a",
+        "license": "MIT",
+        "timed": false,
+      }
+    "hashbrown" =>
+      {
+        "package": "hashbrown",
+        "version": "0.17.2",
+        "repository": "https://github.com/rust-lang/hashbrown",
+        "revision": "838464314d0fac9e797c9dc1da99e5a4c07c54ae",
+        "license": "MIT",
+        "timed": false,
+      }
+    "simsort" =>
+      {
+        "package": "x86-simd-sort",
+        "version": "v8.0",
+        "repository": "https://github.com/intel/x86-simd-sort",
+        "revision": "8a7208187d99f0cb67e38c57ab1c7c85aad07aca",
+        "license": "BSD-3-Clause",
+        "timed": false,
+      }
+    "jsonscan" =>
+      {
+        "package": "simdjson",
+        "version": "v5.5.0",
+        "repository": "https://github.com/simdjson/simdjson",
+        "revision": "5944e49b46fcad12cb6ca4d12d632263992e95d0",
+        "license": "MIT",
+        "timed": false,
+      }
+    "transcode" =>
+      {
+        "package": "simdutf",
+        "version": "v9.6.0",
+        "repository": "https://github.com/simdutf/simdutf",
+        "revision": "5b8b4cbc3993e6f5b4064bc61dea3939a627387a",
+        "license": "MIT",
+        "timed": false,
+      }
+    other => fail("Unknown port upstream: \{other}")
+  }
+}
+
+///|
+fn port_workload_metadata(dir : String, reversed : Bool) -> Json raise {
+  let common_prepared = "Immutable deterministic backing Bytes, pre-sliced views, prebuilt reusable ciphers/hashes where labelled, and pre-decoded StringViews for core StringView adapters; all prepared outside timing"
+  let (size_meaning, param_meaning, timed, extra_key, extra_note) = match dir {
+    "hex" =>
+      (
+        "Input bytes read per timed call (binary bytes for encode/encode_bytes, hex text bytes for decode/is_valid)",
+        "Input view byte offset in backing storage (0 or 1)", "Public calls with simd=false or simd=true, core/moonbase public calls, reference validator, callback dispatch, and bench.keep on result",
+        "core_and_is_valid_adaptation", "decode passes core a pre-decoded StringView while ours and moonbase take BytesView; is_valid has no core/moonbase non-allocating validator so reference is an independent scalar validator",
+      )
+    "xxhash" =>
+      (
+        "Total input bytes read per timed call (total across chunks for streaming)",
+        "Byte offset of stream/view start in backing Bytes (0, 1, or 3)", "Public one-shot calls or fresh streaming hasher construction plus prepared chunk updates and value(); tonyfettes data.to_owned() inside timed callback",
+        "tonyfettes_adaptation", "tonyfettes xxh64 requires owned Bytes; to_owned() materializes a fresh copy on every timed call and dominates bulk tonyfettes adapter time",
+      )
+    "blake3" =>
+      (
+        "Input bytes read per timed call", "View byte offset for hash (0 or 1); requested XOF output byte count for xof (64 or 256); fixed write chunk bytes for stream (1024 or 4096)",
+        "Public one-shot hash/hash_xof or fresh Hasher construction with pre-sliced write chunks and digest()/finish(); no timed input conversions",
+        "stream_adaptation", "xof param is output byte length and stream param is chunk size; stream uses fresh hasher each timed call for both libraries",
+      )
+    "chacha20" =>
+      (
+        "Input bytes read per call for stream and setup-xor; output keystream bytes produced (64) for block",
+        "Input view byte offset for stream (0 or 1), 0 for setup-xor, and block counter value for block (0 or 1); counter fixed to 1 on xor workloads",
+        "Prebuilt Cipher xor/block calls or Cipher::new(key)+xor setup-xor plus output allocation and bench.keep",
+        "stream_adaptation", "stream and block use prebuilt Cipher outside timer; setup-xor includes Cipher::new(key) inside timer symmetrically; native block and xor below 256 B use scalar policy",
+      )
+    "csv" =>
+      (
+        "Actual view byte length view.length() read per timed call", "View byte offset in backing storage (0 or 1; identical byte content and size at both offsets)",
+        "Public parse or find_separators calls, core decode (StringView) on parse-* only, reference scalar index scan on separators-* only, and bench.keep",
+        "core_and_reference_adaptation", "parse compares BytesView CSV to pre-decoded UTF-16 StringView for core (core avoids UTF-8 field decode); find_separators compares stage-1 unvalidated separator index against an independent scalar parity scanner",
+      )
+    "levenshtein" =>
+      (
+        "max(a.length(), b.length()) in UTF-16 code units of the prepared StringView pair",
+        "0 for dist-* workloads; max_distance threshold for within-* workloads",
+        "Public distance/distance_within or core edit_distance_str/edit_distance_str_within calls on the same borrowed StringView pair, callback dispatch, and bench.keep",
+        "unit_note", "All sizes and code-unit offsets are UTF-16 code units (not bytes); borrowed StringView passed directly with zero input conversion inside timed callbacks",
+      )
+    "hashbrown" =>
+      (
+        "Prepared key count N: prebuilt map cardinality for lookup cases, inserted key count for build/mixed cases (int-mixed removes N/4 inside timer)",
+        "Fixed placeholder 0 for every case (scenario is encoded in workload label)",
+        "Lookup cases run one prebuilt map get/contains call on prebuilt map; build/mixed cases construct a fresh map, insert/remove prepared keys, and bench.keep the map or result",
+        "capacity_hint_note", "Core HashMap constructed with non-deprecated HashMap::HashMap([], capacity=n); both maps allocate room for n entries without growing (both use 2N buckets for power-of-two N: ours 7/8 budget, core 50% load policy)",
+      )
+    "simsort" =>
+      (
+        "Number of Int32/UInt32 elements sorted per call (each element 4 bytes; not byte length)",
+        "Fixed placeholder 0 for all sort cases", "Symmetric fresh Array copy from prepared unsorted source + in-place sort (own-scalar simd=false, own-simd simd=true, or core Array.sort) + bench.keep(arr)",
+        "input_state_note", "src is never sorted itself; every timed callback sorts a fresh copy of identical unsorted data; monotonic precheck runs scalar on simd=true",
+      )
+    "jsonscan" =>
+      (
+        "Input view byte length view.length() (for ws-early-12/ws-early-4k includes a 7-byte JSON-object suffix after 12/4096 ws bytes; for unesc-unicode-16k is 16384 UTF-8 bytes while core StringView is 14971 UTF-16 code units)",
+        "View byte offset view.start_offset() (0 or 1; matches string_view.start_offset() for core adapters)",
+        "Public structural_positions, skip_whitespace, or unescape calls, reference scalar structural scanner on struct-* only, core trim_start skipped length on ws-* or core JSON parse String extraction on unesc-*, and bench.keep(result)",
+        "adapter_notes", "structural and ws benchmark inputs are ASCII/pure so byte and code-unit lengths agree; core unescape parses a full Json value on prebuilt StringView while ours decodes directly from BytesView (UTF-8 transcode included in ours, zero timed conversion in either)",
+      )
+    "transcode" =>
+      (
+        "Input BytesView byte length view.length() read per timed call (UTF-8 bytes for u8-to-u16, UTF-16LE bytes for u16-to-u8, validate-16le, u16-utf8-len)",
+        "View byte offset within backing Bytes (view.start_offset(), 0 or 1)", "own-scalar/own-simd public calls with simd=false/true plus core decode+encode / decode-validity / decode+encode.length adapters inside timed callbacks and bench.keep(result)",
+        "core_adaptation", "Core has no direct byte-to-byte UTF-8<->UTF-16LE, non-allocating UTF-16 validator, or length-only UTF-16->UTF-8 API, so core adapters allocate an intermediate String (and output Bytes for conversions/length) inside timing while our is_valid_utf16le and utf8_length_from_utf16le allocate nothing",
+      )
+    other => fail("Unknown port workload metadata: \{other}")
+  }
+  let base : Map[String, Json] = {
+    "cases_per_backend": Json(port_expected_count(dir)),
+    "name_fields": Json(["workload", "implementation", "size", "parameter"]),
+    "size_meaning": Json(size_meaning),
+    "param_meaning": Json(param_meaning),
+    "prepared": Json(common_prepared),
+    "timed": Json(timed),
+    "measurement_order": Json(if reversed { "reversed" } else { "forward" }),
+  }
+  base[extra_key] = Json(extra_note)
+  Json(base)
 }

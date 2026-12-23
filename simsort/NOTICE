@@ -1,0 +1,31 @@
+x86-simd-sort v8.0
+Author / Copyright: Copyright (c) 2022, Intel. All rights reserved.
+Repository: https://github.com/intel/x86-simd-sort
+Revision: 8a7208187d99f0cb67e38c57ab1c7c85aad07aca
+License: BSD 3-Clause License (see LICENSE-BSD)
+
+Additional upstream copyright notice present in src/xss-common-qsort.h:
+Copyright (C) 2021 Serge Sans Paille (licensed under BSD-3-Clause).
+
+This module adapts sorting-network and merge-network algorithms from upstream
+src/xss-optimal-networks.hpp (optimal_sort_4, optimal_sort_8, optimal_sort_16,
+optimal_sort_32 compare-exchange schedules, generated upstream from networks
+described at https://bertdobbelaere.github.io/sorting_networks.html),
+src/xss-network-qsort.hpp (bitonic_sort_n_vec, sort_vectors, merge_n_vec,
+merge_step_n_vec, merge_substep_n_vec, internal_merge_n_vec),
+src/xss-reg-networks.hpp (sort_reg_4lanes and cmp_merge mask-select stages),
+src/xss-common-qsort.h and src/xss-common-comparators.hpp (COEX and cmp_merge
+min/max exchange semantics and ascending leftmost/rightmost conventions),
+and src/avx2-32bit-half.hpp (4-lane half-vector swizzle/merge mapping:
+swap_n, reverse_n, merge_n).
+
+Upstream targets AVX2 (__m256i, eight 32-bit lanes) and AVX-512 (__m512i,
+sixteen 32-bit lanes). This MoonBit port adapts the compare-exchange schedules
+and bitonic block-merge structure to portable 128-bit V128 vectors with four
+i32x4 lanes. On native (SSE2 baseline without SSSE3), cross-lane permutes are
+implemented with i64x2 shifts and 64-bit lane packing instead of i8x16.shuffle
+or i8x16.swizzle emulation; on linear-memory Wasm they use i8x16.shuffle and
+i32x4.min_s/max_s. Unsigned UInt32 sorting uses sign-bit XOR 0x80000000 around
+signed vector networks and unsigned scalar merges. Public API, scalar merge
+fallback, monotonic pre-check, duplicate sampling, thresholds, and tests are
+MoonBit adaptations and extensions. See LICENSE-BSD and README.md.

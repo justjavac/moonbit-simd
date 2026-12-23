@@ -1,0 +1,22 @@
+// Generated file, DON'T EDIT IT
+package "justjavac/hashbrown"
+
+// Values
+
+// Errors
+
+// Types and methods
+type HashMap[K, V]
+pub fn[K, V] HashMap::clear(Self[K, V]) -> Unit
+pub fn[K : Hash + Eq, V] HashMap::contains(Self[K, V], K) -> Bool
+pub fn[K, V] HashMap::copy(Self[K, V]) -> Self[K, V]
+pub fn[K : Hash + Eq, V] HashMap::get(Self[K, V], K) -> V?
+pub fn[K, V] HashMap::is_empty(Self[K, V]) -> Bool
+pub fn[K, V] HashMap::length(Self[K, V]) -> Int32
+pub fn[K, V] HashMap::new(capacity? : Int32, simd? : Bool) -> Self[K, V]
+pub fn[K : Hash + Eq, V] HashMap::remove(Self[K, V], K) -> Unit
+pub fn[K : Hash + Eq, V] HashMap::set(Self[K, V], K, V) -> Unit
+
+// Type aliases
+
+// Traits

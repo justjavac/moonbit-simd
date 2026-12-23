@@ -1,0 +1,47 @@
+justjavac/levenshtein
+=====================
+
+This package is a pure MoonBit adaptation of the unit-cost Levenshtein edit
+distance algorithms in RapidFuzz 4.0.1 (PyPI package `rapidfuzz`), originally
+implemented in C++ in vendored `rapidfuzz-cpp` and Python.
+
+Upstream: https://github.com/rapidfuzz/RapidFuzz
+Tag: v4.0.1
+Revision: 9357ccc947b138149f39ef36a0cb0a31d8e008af
+PyPI sdist: rapidfuzz-4.0.1.tar.gz
+SDist SHA-256: e8605966c19d216f498e28e8f52ff9f9446dfb2df75666869bf5a8140d50216a
+License: MIT
+Copyright © 2020-present Max Bachmann
+Copyright © 2011 Adam Cohen
+
+Adapted sdist paths:
+- extern/rapidfuzz-cpp/rapidfuzz/distance/Levenshtein_impl.hpp
+  (`levenshtein_hyrroe2003`, `levenshtein_hyrroe2003_small_band`,
+  `levenshtein_hyrroe2003_block` carry structure, `levenshtein_simd_blockwise`
+  popcount distance formula and `HP`/`HN` carry shifts, and
+  `uniform_levenshtein_distance` cutoff/length-difference dispatch)
+- extern/rapidfuzz-cpp/rapidfuzz/distance/Levenshtein.hpp
+  (`CachedLevenshtein` pattern preprocessing / cached PM role in batch dispatch)
+- extern/rapidfuzz-cpp/rapidfuzz/details/PatternMatchVector.hpp
+  (extended-ASCII direct table plus open-address character map design)
+- extern/rapidfuzz-cpp/rapidfuzz/details/GrowingHashmap.hpp
+  (open-address integer-key hash map role for non-ASCII code units)
+- extern/rapidfuzz-cpp/rapidfuzz/details/simd.hpp and
+  extern/rapidfuzz-cpp/rapidfuzz/details/simd_sse2.hpp
+  (`native_simd<uint64_t>` two-lane `__m128i` arithmetic, bitwise, shift, and
+  popcount structure adapted to `V128` `i64x2` operations)
+- src/rapidfuzz/distance/Levenshtein.py and
+  src/rapidfuzz/distance/Levenshtein_py.py (public `distance` and
+  `score_cutoff` semantics; Python reference bit-parallel `VP`/`VN` and
+  `len(s2) + VP.bit_count() - VN.bit_count()` formula)
+
+Oracle and unit verification:
+- Python RapidFuzz 4.0.1 (`rapidfuzz.distance.Levenshtein.distance` with and
+  without `score_cutoff`) generated the embedded BMP oracle vectors in
+  `oracle_test.mbt`. For BMP strings with no surrogate code units, Python's
+  Unicode code point count equals UTF-16 code unit count.
+- `moonbitlang/core/diff` `edit_distance_str` and `edit_distance_str_within`
+  define and cross-check UTF-16 code-unit semantics, including astral
+  characters (surrogate pairs) and subviews splitting surrogate pairs.
+- A textbook Wagner-Fischer full-matrix dynamic program provides an
+  independent algorithm reference in module tests.
