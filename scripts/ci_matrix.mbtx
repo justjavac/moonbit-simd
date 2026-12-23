@@ -39,6 +39,15 @@ fn benchmark_paths(name : String) -> String {
 }
 
 ///|
+/// Maps a library to root-module package paths for check/info/fmt/test so workspace subpackages are visited.
+fn package_paths(name : String) -> String {
+  match name {
+    "memchr" => "./memchr ./memchr/memmem"
+    _ => "./" + name
+  }
+}
+
+///|
 /// Selects only libraries whose own files changed, or all on a workspace edit.
 fn affected(
   libraries : ArrayView[String],
@@ -94,6 +103,7 @@ fn matrix(libraries : ArrayView[String]) -> Json {
         "module": name,
         "os": os,
         "flag": flag,
+        "package_paths": package_paths(name),
         "bench_paths": bench_paths,
       })
     }
@@ -125,6 +135,8 @@ fn self_test() -> Unit raise {
     "url/own url/tonyfettes url/moonbitstack url/connect0459",
   )
   assert_eq(benchmark_paths("pinyin"), "pinyin")
+  assert_eq(package_paths("memchr"), "./memchr ./memchr/memmem")
+  assert_eq(package_paths("pinyin"), "./pinyin")
   guard matrix(["pinyin"]) is { "include": Array(jobs), .. } else {
     fail("Missing matrix")
   }
@@ -136,7 +148,22 @@ fn self_test() -> Unit raise {
         "module": "pinyin",
         "os": "ubuntu-latest",
         "flag": "linux",
+        "package_paths": "./pinyin",
         "bench_paths": "pinyin",
+      } : Json),
+  )
+  guard matrix(["memchr"]) is { "include": Array(mjobs), .. } else {
+    fail("Missing memchr matrix")
+  }
+  assert_eq(
+    mjobs[0],
+    (
+      {
+        "module": "memchr",
+        "os": "ubuntu-latest",
+        "flag": "linux",
+        "package_paths": "./memchr ./memchr/memmem",
+        "bench_paths": "memchr",
       } : Json),
   )
   println("CI matrix self-test passed")

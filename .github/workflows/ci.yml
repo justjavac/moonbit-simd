@@ -81,13 +81,13 @@ jobs:
         run: moon update
 
       - name: Check module on all supported backends
-        run: moon check ./${{ matrix.module }} --target all --deny-warn
+        run: moon check ${{ matrix.package_paths }} --target all --deny-warn
 
       - name: Generate public interfaces
-        run: moon info ./${{ matrix.module }}
+        run: moon info ${{ matrix.package_paths }}
 
       - name: Format MoonBit sources
-        run: moon fmt ./${{ matrix.module }}
+        run: moon fmt ${{ matrix.package_paths }}
 
       - name: Check module benchmark adapters
         run: moon -C benchmarks check --target all --deny-warn ${{ matrix.bench_paths }}
@@ -102,10 +102,10 @@ jobs:
         run: moon -C benchmarks test --target all ${{ matrix.bench_paths }}
 
       - name: Test module on all supported backends
-        run: moon test ./${{ matrix.module }} --target all
+        run: moon test ${{ matrix.package_paths }} --target all
 
       - name: Test native with coverage
-        run: moon test ./${{ matrix.module }} --target native --enable-coverage
+        run: moon test ${{ matrix.package_paths }} --target native --enable-coverage
 
       - name: Generate filtered native Cobertura report
         run: moon run scripts/coverage_report.mbtx ${{ matrix.flag }} ${{ matrix.module }}

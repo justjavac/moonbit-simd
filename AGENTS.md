@@ -226,8 +226,12 @@ revalidate APIs, fallbacks, and benchmark assumptions after toolchain changes.
   runners. Cached local resolution hid this requirement: CI reported known
   comparison modules as missing until the registry index was initialized.
 - Run supported-backend correctness tests on each OS, then run native tests
-  with `--enable-coverage`. Use `scripts/coverage_report.mbtx` to export filtered
-  native Cobertura reports, matching the current CI workflow.
+  with `--enable-coverage`. Per-module CI passes `matrix.package_paths` (root
+  package plus owned workspace subpackages such as `memchr/memmem`, not nested
+  `moon.mod` modules) to `moon check`/`info`/`fmt`/`test`; directory filters like
+  `./memchr` alone skip subpackage tests and their `.trace.source` files. Use
+  `scripts/coverage_report.mbtx` to export filtered native Cobertura reports,
+  matching the current CI workflow.
 - For the JavaScript string kernel, CI also runs instrumented tests in
   `_build/string-js-coverage` and exports a separate report with
   `moon run scripts/coverage_report.mbtx <OS flag> --string-js`. This mode
