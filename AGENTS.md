@@ -314,7 +314,7 @@ moon test --target all
 moon info
 moon fmt
 moon test --target native --enable-coverage
-moon run scripts/coverage_report.mbtx local crc32 url utf8 base64 atoi argminmax uuid ryu memchr wc bytecount string pinyin hex xxhash blake3 chacha20 csv simsort levenshtein jsonscan transcode hashbrown
+moon run scripts/coverage_report.mbtx local crc32 url utf8 base64 atoi argminmax uuid ryu memchr wc bytecount string pinyin hex xxhash blake3 chacha20 csv simsort levenshtein jsonscan transcode hashbrown lz4 blake2 sha256 adler32 varint
 ```
 
 For comparison changes, also run `moon -C benchmarks check --target all --deny-warn`,

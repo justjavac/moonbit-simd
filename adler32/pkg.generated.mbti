@@ -1,0 +1,19 @@
+// Generated file, DON'T EDIT IT
+package "justjavac/adler32"
+
+// Values
+pub fn adler32(BytesView, initial? : UInt32, simd? : Bool) -> UInt32
+
+// Errors
+
+// Types and methods
+type Adler32
+pub fn Adler32::copy(Self) -> Self
+pub fn Adler32::new(initial? : UInt32, simd? : Bool) -> Self
+pub fn Adler32::reset(Self, initial? : UInt32) -> Unit
+pub fn Adler32::update(Self, BytesView) -> Unit
+pub fn Adler32::value(Self) -> UInt32
+
+// Type aliases
+
+// Traits

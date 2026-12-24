@@ -1,0 +1,9 @@
+import {
+  "justjavac/varint",
+  "moonbitstack/moonvar/leb128" @mv,
+  "moonbitlang/core/bench",
+  "moonbitlang/core/buffer" @core_buf,
+  "moonbitlang/core/env",
+} for "wbtest"
+
+supported_targets = "native + wasm + wasm-gc + js"

@@ -38,6 +38,11 @@ for installation, APIs, and examples; [moon.work](moon.work) links local sources
 | [justjavac/jsonscan](jsonscan/README.md) | JSON structural indexing, whitespace skip, and string unescape | [Results](jsonscan/BENCHMARK.md) |
 | [justjavac/transcode](transcode/README.md) | UTF-8 and UTF-16LE byte transcoding, sizing, and validation | [Results](transcode/BENCHMARK.md) |
 | [justjavac/hashbrown](hashbrown/README.md) | SwissTable hash map with SIMD group probing | [Results](hashbrown/BENCHMARK.md) |
+| [justjavac/lz4](lz4/README.md) | LZ4 block compression and bounded decompression | [Results](lz4/BENCHMARK.md) |
+| [justjavac/blake2](blake2/README.md) | BLAKE2b hashing (keyed and unkeyed, streaming) | [Results](blake2/BENCHMARK.md) |
+| [justjavac/sha256](sha256/README.md) | SHA-256 hashing and streaming digests | [Results](sha256/BENCHMARK.md) |
+| [justjavac/adler32](adler32/README.md) | Adler-32 checksum and streaming state | [Results](adler32/BENCHMARK.md) |
+| [justjavac/varint](varint/README.md) | Unsigned LEB128 varint scalar and bulk codecs | [Results](varint/BENCHMARK.md) |
 
 ## Portability
 

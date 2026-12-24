@@ -99,7 +99,8 @@ async fn main {
     guard [
       "crc32", "url", "utf8", "base64", "atoi", "argminmax", "uuid", "ryu", "memchr",
       "wc", "bytecount", "string", "pinyin", "hex", "xxhash", "blake3", "chacha20",
-      "csv", "simsort", "levenshtein", "jsonscan", "transcode", "hashbrown",
+      "csv", "simsort", "levenshtein", "jsonscan", "transcode", "hashbrown", "lz4",
+      "blake2", "sha256", "adler32", "varint",
     ].contains(module_dir) else {
       fail("Expected a configured workspace library: " + module_dir)
     }

@@ -1,0 +1,8 @@
+import {
+  "justjavac/blake2",
+  "moonbitstack/mooncrypt/hash/blake2" @mc_blake2,
+  "moonbitlang/core/bench",
+  "moonbitlang/core/env",
+} for "wbtest"
+
+supported_targets = "native + wasm + wasm-gc + js"

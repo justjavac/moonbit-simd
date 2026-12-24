@@ -1,0 +1,49 @@
+LZ4
+Package: lz4 (liblz4 in the repository)
+Version: 1.10.0
+Repository: https://github.com/lz4/lz4
+path_in_vcs: lib
+Revision: ebb370ca83af193212df4dcbadcc5d87bc0de2f0
+Upstream license expression: BSD-2-Clause
+Chosen upstream license for adapted portions: BSD-2-Clause (full text in LICENSE-BSD)
+Original MoonBit contributions: MIT (see LICENSE)
+
+This MoonBit module adapts upstream LZ4 code and format rules from:
+
+- lib/lz4.c: LZ4_compress_fast / LZ4_compress_generic_validated (greedy hash-table
+  match search, byU16/byU32 table sizing, hash4 multiplier 2654435761 and hash-log
+  shifts, LZ4_skipTrigger = 6 skip-search progression, maximum distance 65535,
+  backward match catch-up, immediate next-position match test after each match,
+  literal and match token/extension byte encoding, _last_literals emission, and
+  LZ4_ACCELERATION_DEFAULT / LZ4_ACCELERATION_MAX clamping); LZ4_count and
+  LZ4_NbCommonBytes (word XOR plus trailing-zero count divided by 8 for common
+  byte counting, adapted to 64-bit/32-bit scalar words and 16-byte V128 compare masks);
+  LZ4_decompress_safe / LZ4_decompress_generic (bounded literal and match length
+  reading, exact end-of-input last-literal sequence handling, 2+1+LASTLITERALS
+  non-final input margin checks, offset validation); wild copy and
+  LZ4_memcpy_using_offset / LZ4_memcpy_using_offset_base ideas for overlap-safe
+  match copying (adapted to bounded exact-length scalar and V128 copies that
+  never write past the match end). Ported in `lz4/compress.mbt`, `lz4/decompress.mbt`,
+  `lz4/scalar.mbt`, `lz4/simd.mbt`, and `lz4/dispatch.mbt`.
+- lib/lz4.h: LZ4_COMPRESSBOUND and LZ4_compressBound (`input_size + input_size/255 + 16`
+  for `0 <= input_size <= LZ4_MAX_INPUT_SIZE`, returning 0 outside that range with
+  `LZ4_MAX_INPUT_SIZE = 0x7E000000`), LZ4_MEMORY_USAGE_DEFAULT = 14 (`LZ4_HASHLOG = 12`
+  for byU32, 13 for byU16), `LZ4_DISTANCE_MAX = 65535`, `MINMATCH = 4`. Ported in
+  `lz4/constants.mbt`, `lz4/api.mbt`, and `lz4/compress.mbt`.
+- doc/lz4_Block_format.md: normative LZ4 block token, literal-length extension,
+  2-byte little-endian match offset, match-length extension, and end-of-block
+  rules (literals-only final sequence, `LASTLITERALS = 5`, `MFLIMIT = 12`, empty
+  block encoded as single `0x00` byte). Used by `lz4/compress.mbt`,
+  `lz4/decompress.mbt`, and the independent spec reference decoder in tests.
+
+Adaptation notes: LZ4 frame format (magic number, header, block checksums, XXH32
+content checksums, skippable and legacy frames), external and linked dictionaries,
+streaming compression/decompression contexts, partial decompression
+(`LZ4_decompress_safe_partial`), in-place decompression, HC/high-compression mode,
+and non-FFI C wildcard buffer overruns are outside this module's scope. Only raw
+LZ4 blocks are encoded and decoded, and all operations work directly on `BytesView`
+inputs without C FFI or external libraries. `simd=true` uses `V128` loads, stores,
+byte compares, and bitmasks only on `native` and `wasm`; match search and match
+selection are identical for `simd=true` and `simd=false`, so compressed bytes are
+identical for both settings. See `README.md` and `LICENSE-BSD` for details and
+the full BSD-2-Clause license text.

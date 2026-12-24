@@ -56,4 +56,13 @@ import {
   "justjavac/transcode@0.1.0",
   "justjavac/hashbrown@0.1.0",
   "tonyfettes/xxh64@0.1.0",
+  "justjavac/lz4@0.1.0",
+  "justjavac/blake2@0.1.0",
+  "justjavac/sha256@0.1.0",
+  "justjavac/adler32@0.1.0",
+  "justjavac/varint@0.1.0",
+  "gaato/lz4@0.1.1",
+  "gaato/codec@0.1.2",
+  "gaato/codec_bytes@0.1.3",
+  "moonbitstack/moonvar@0.4.0",
 }

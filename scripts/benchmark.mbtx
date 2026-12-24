@@ -1862,7 +1862,7 @@ fn wc_inventory_self_test() -> Unit raise {
 ///|
 let port_module_dirs : Array[String] = [
   "hex", "xxhash", "blake3", "chacha20", "csv", "simsort", "levenshtein", "jsonscan",
-  "transcode", "hashbrown",
+  "transcode", "hashbrown", "lz4", "blake2", "sha256", "adler32", "varint",
 ]
 
 ///|
@@ -1883,6 +1883,11 @@ fn port_reverse_env(dir : String) -> String raise {
     "simsort" => "SIMSORT_BENCHMARK_REVERSE"
     "jsonscan" => "JSONSCAN_BENCHMARK_REVERSE"
     "transcode" => "TRANSCODE_BENCHMARK_REVERSE"
+    "lz4" => "LZ4_BENCHMARK_REVERSE"
+    "blake2" => "BLAKE2_BENCHMARK_REVERSE"
+    "sha256" => "SHA256_BENCHMARK_REVERSE"
+    "adler32" => "ADLER32_BENCHMARK_REVERSE"
+    "varint" => "VARINT_BENCHMARK_REVERSE"
     other => fail("Unknown port module for reverse env: \{other}")
   }
 }
@@ -1900,6 +1905,11 @@ fn port_expected_count(dir : String) -> Int32 raise {
     "simsort" => 66
     "jsonscan" => 45
     "transcode" => 60
+    "lz4" => 42
+    "blake2" => 51
+    "sha256" => 45
+    "adler32" => 36
+    "varint" => 72
     other => fail("Unknown port module count: \{other}")
   }
 }
@@ -2278,6 +2288,521 @@ fn port_inventory(dir : String) -> Map[String, Json] raise {
           "input_offset": off,
         })
       }
+    "lz4" => {
+      let impls = ["own-scalar", "own-simd", "gaato"]
+      add_case("c-ascii-4k", impls, 4096, 0, {
+        "uncompressed_bytes": 4096,
+        "view_offset": 0,
+        "param_meaning": "prepared view byte offset (input view offset for c-*, compressed block view offset for d-*)",
+      })
+      add_case("c-text-64k", impls, 65536, 0, {
+        "uncompressed_bytes": 65536,
+        "view_offset": 0,
+        "param_meaning": "prepared view byte offset (input view offset for c-*, compressed block view offset for d-*)",
+      })
+      add_case("c-zero-64k", impls, 65536, 0, {
+        "uncompressed_bytes": 65536,
+        "view_offset": 0,
+        "param_meaning": "prepared view byte offset (input view offset for c-*, compressed block view offset for d-*)",
+      })
+      add_case("c-random-64k", impls, 65536, 0, {
+        "uncompressed_bytes": 65536,
+        "view_offset": 0,
+        "param_meaning": "prepared view byte offset (input view offset for c-*, compressed block view offset for d-*)",
+      })
+      add_case("c-repeat-1m", impls, 1048576, 0, {
+        "uncompressed_bytes": 1048576,
+        "view_offset": 0,
+        "param_meaning": "prepared view byte offset (input view offset for c-*, compressed block view offset for d-*)",
+      })
+      add_case("c-offset-1", impls, 32768, 1, {
+        "uncompressed_bytes": 32768,
+        "view_offset": 1,
+        "param_meaning": "prepared view byte offset (input view offset for c-*, compressed block view offset for d-*)",
+      })
+      add_case("c-short-32", impls, 32, 0, {
+        "uncompressed_bytes": 32,
+        "view_offset": 0,
+        "param_meaning": "prepared view byte offset (input view offset for c-*, compressed block view offset for d-*)",
+      })
+      add_case("d-ascii-4k", impls, 4096, 0, {
+        "uncompressed_bytes": 4096,
+        "view_offset": 0,
+        "param_meaning": "prepared view byte offset (input view offset for c-*, compressed block view offset for d-*)",
+      })
+      add_case("d-text-64k", impls, 65536, 0, {
+        "uncompressed_bytes": 65536,
+        "view_offset": 0,
+        "param_meaning": "prepared view byte offset (input view offset for c-*, compressed block view offset for d-*)",
+      })
+      add_case("d-zero-64k", impls, 65536, 1, {
+        "uncompressed_bytes": 65536,
+        "view_offset": 1,
+        "param_meaning": "prepared view byte offset (input view offset for c-*, compressed block view offset for d-*)",
+      })
+      add_case("d-random-64k", impls, 65536, 0, {
+        "uncompressed_bytes": 65536,
+        "view_offset": 0,
+        "param_meaning": "prepared view byte offset (input view offset for c-*, compressed block view offset for d-*)",
+      })
+      add_case("d-repeat-1m", impls, 1048576, 0, {
+        "uncompressed_bytes": 1048576,
+        "view_offset": 0,
+        "param_meaning": "prepared view byte offset (input view offset for c-*, compressed block view offset for d-*)",
+      })
+      add_case("d-offset-1", impls, 32768, 1, {
+        "uncompressed_bytes": 32768,
+        "view_offset": 1,
+        "param_meaning": "prepared view byte offset (input view offset for c-*, compressed block view offset for d-*)",
+      })
+      add_case("d-short-32", impls, 32, 0, {
+        "uncompressed_bytes": 32,
+        "view_offset": 0,
+        "param_meaning": "prepared view byte offset (input view offset for c-*, compressed block view offset for d-*)",
+      })
+    }
+    "blake2" => {
+      let impls = ["own-scalar", "own-simd", "mooncrypt"]
+      add_case("hash-short", impls, 64, 0, {
+        "input_bytes": 64,
+        "view_offset": 0,
+        "chunk_bytes": 0,
+        "param_meaning": "input view byte offset for one-shot workloads; write chunk byte size for stream workloads",
+        "output_length": 64,
+        "key_bytes": 0,
+      })
+      add_case("hash-chunk", impls, 1024, 0, {
+        "input_bytes": 1024,
+        "view_offset": 0,
+        "chunk_bytes": 0,
+        "param_meaning": "input view byte offset for one-shot workloads; write chunk byte size for stream workloads",
+        "output_length": 64,
+        "key_bytes": 0,
+      })
+      add_case("hash-chunk", impls, 1024, 1, {
+        "input_bytes": 1024,
+        "view_offset": 1,
+        "chunk_bytes": 0,
+        "param_meaning": "input view byte offset for one-shot workloads; write chunk byte size for stream workloads",
+        "output_length": 64,
+        "key_bytes": 0,
+      })
+      add_case("hash-mid", impls, 4096, 0, {
+        "input_bytes": 4096,
+        "view_offset": 0,
+        "chunk_bytes": 0,
+        "param_meaning": "input view byte offset for one-shot workloads; write chunk byte size for stream workloads",
+        "output_length": 64,
+        "key_bytes": 0,
+      })
+      add_case("hash-mid", impls, 4096, 1, {
+        "input_bytes": 4096,
+        "view_offset": 1,
+        "chunk_bytes": 0,
+        "param_meaning": "input view byte offset for one-shot workloads; write chunk byte size for stream workloads",
+        "output_length": 64,
+        "key_bytes": 0,
+      })
+      add_case("hash-mid", impls, 65536, 0, {
+        "input_bytes": 65536,
+        "view_offset": 0,
+        "chunk_bytes": 0,
+        "param_meaning": "input view byte offset for one-shot workloads; write chunk byte size for stream workloads",
+        "output_length": 64,
+        "key_bytes": 0,
+      })
+      add_case("hash-mid", impls, 65536, 1, {
+        "input_bytes": 65536,
+        "view_offset": 1,
+        "chunk_bytes": 0,
+        "param_meaning": "input view byte offset for one-shot workloads; write chunk byte size for stream workloads",
+        "output_length": 64,
+        "key_bytes": 0,
+      })
+      add_case("hash-bulk", impls, 1048576, 0, {
+        "input_bytes": 1048576,
+        "view_offset": 0,
+        "chunk_bytes": 0,
+        "param_meaning": "input view byte offset for one-shot workloads; write chunk byte size for stream workloads",
+        "output_length": 64,
+        "key_bytes": 0,
+      })
+      add_case("hash-bulk", impls, 1048576, 1, {
+        "input_bytes": 1048576,
+        "view_offset": 1,
+        "chunk_bytes": 0,
+        "param_meaning": "input view byte offset for one-shot workloads; write chunk byte size for stream workloads",
+        "output_length": 64,
+        "key_bytes": 0,
+      })
+      add_case("hash-keyed", impls, 4096, 0, {
+        "input_bytes": 4096,
+        "view_offset": 0,
+        "chunk_bytes": 0,
+        "param_meaning": "input view byte offset for one-shot workloads; write chunk byte size for stream workloads",
+        "output_length": 32,
+        "key_bytes": 32,
+      })
+      add_case("hash-keyed", impls, 65536, 0, {
+        "input_bytes": 65536,
+        "view_offset": 0,
+        "chunk_bytes": 0,
+        "param_meaning": "input view byte offset for one-shot workloads; write chunk byte size for stream workloads",
+        "output_length": 32,
+        "key_bytes": 32,
+      })
+      add_case("hash-len32", impls, 4096, 0, {
+        "input_bytes": 4096,
+        "view_offset": 0,
+        "chunk_bytes": 0,
+        "param_meaning": "input view byte offset for one-shot workloads; write chunk byte size for stream workloads",
+        "output_length": 32,
+        "key_bytes": 0,
+      })
+      add_case("stream-64k", impls, 65536, 1024, {
+        "input_bytes": 65536,
+        "chunk_bytes": 1024,
+        "view_offset": 0,
+        "param_meaning": "write chunk byte size for stream workloads",
+        "output_length": 64,
+        "key_bytes": 0,
+      })
+      add_case("stream-64k", impls, 65536, 4096, {
+        "input_bytes": 65536,
+        "chunk_bytes": 4096,
+        "view_offset": 0,
+        "param_meaning": "write chunk byte size for stream workloads",
+        "output_length": 64,
+        "key_bytes": 0,
+      })
+      add_case("stream-1m", impls, 1048576, 4096, {
+        "input_bytes": 1048576,
+        "chunk_bytes": 4096,
+        "view_offset": 0,
+        "param_meaning": "write chunk byte size for stream workloads",
+        "output_length": 64,
+        "key_bytes": 0,
+      })
+      add_case("stream-1m", impls, 1048576, 16384, {
+        "input_bytes": 1048576,
+        "chunk_bytes": 16384,
+        "view_offset": 0,
+        "param_meaning": "write chunk byte size for stream workloads",
+        "output_length": 64,
+        "key_bytes": 0,
+      })
+      add_case("stream-small-chunks", impls, 65536, 128, {
+        "input_bytes": 65536,
+        "chunk_bytes": 128,
+        "view_offset": 0,
+        "param_meaning": "write chunk byte size for stream workloads",
+        "output_length": 64,
+        "key_bytes": 0,
+      })
+    }
+    "sha256" => {
+      let impls = ["own-scalar", "own-simd", "mooncrypt"]
+      add_case("hash-empty", impls, 0, 0, {
+        "input_bytes": 0,
+        "view_offset": 0,
+        "chunk_bytes": 0,
+        "param_meaning": "input view byte offset (0 or 1) for hash; write chunk byte size for stream",
+      })
+      add_case("hash-short", impls, 64, 0, {
+        "input_bytes": 64,
+        "view_offset": 0,
+        "chunk_bytes": 0,
+        "param_meaning": "input view byte offset (0 or 1) for hash; write chunk byte size for stream",
+      })
+      add_case("hash-block", impls, 1024, 0, {
+        "input_bytes": 1024,
+        "view_offset": 0,
+        "chunk_bytes": 0,
+        "param_meaning": "input view byte offset (0 or 1) for hash; write chunk byte size for stream",
+      })
+      add_case("hash-block", impls, 1024, 1, {
+        "input_bytes": 1024,
+        "view_offset": 1,
+        "chunk_bytes": 0,
+        "param_meaning": "input view byte offset (0 or 1) for hash; write chunk byte size for stream",
+      })
+      add_case("hash-mid", impls, 4096, 0, {
+        "input_bytes": 4096,
+        "view_offset": 0,
+        "chunk_bytes": 0,
+        "param_meaning": "input view byte offset (0 or 1) for hash; write chunk byte size for stream",
+      })
+      add_case("hash-mid", impls, 4096, 1, {
+        "input_bytes": 4096,
+        "view_offset": 1,
+        "chunk_bytes": 0,
+        "param_meaning": "input view byte offset (0 or 1) for hash; write chunk byte size for stream",
+      })
+      add_case("hash-mid", impls, 65536, 0, {
+        "input_bytes": 65536,
+        "view_offset": 0,
+        "chunk_bytes": 0,
+        "param_meaning": "input view byte offset (0 or 1) for hash; write chunk byte size for stream",
+      })
+      add_case("hash-mid", impls, 65536, 1, {
+        "input_bytes": 65536,
+        "view_offset": 1,
+        "chunk_bytes": 0,
+        "param_meaning": "input view byte offset (0 or 1) for hash; write chunk byte size for stream",
+      })
+      add_case("hash-bulk", impls, 1048576, 0, {
+        "input_bytes": 1048576,
+        "view_offset": 0,
+        "chunk_bytes": 0,
+        "param_meaning": "input view byte offset (0 or 1) for hash; write chunk byte size for stream",
+      })
+      add_case("hash-bulk", impls, 1048576, 1, {
+        "input_bytes": 1048576,
+        "view_offset": 1,
+        "chunk_bytes": 0,
+        "param_meaning": "input view byte offset (0 or 1) for hash; write chunk byte size for stream",
+      })
+      add_case("stream-64k", impls, 65536, 1024, {
+        "input_bytes": 65536,
+        "view_offset": 0,
+        "chunk_bytes": 1024,
+        "param_meaning": "input view byte offset (0 or 1) for hash; write chunk byte size for stream",
+      })
+      add_case("stream-64k", impls, 65536, 4096, {
+        "input_bytes": 65536,
+        "view_offset": 0,
+        "chunk_bytes": 4096,
+        "param_meaning": "input view byte offset (0 or 1) for hash; write chunk byte size for stream",
+      })
+      add_case("stream-1m", impls, 1048576, 4096, {
+        "input_bytes": 1048576,
+        "view_offset": 0,
+        "chunk_bytes": 4096,
+        "param_meaning": "input view byte offset (0 or 1) for hash; write chunk byte size for stream",
+      })
+      add_case("stream-1m", impls, 1048576, 16384, {
+        "input_bytes": 1048576,
+        "view_offset": 0,
+        "chunk_bytes": 16384,
+        "param_meaning": "input view byte offset (0 or 1) for hash; write chunk byte size for stream",
+      })
+      add_case("stream-small-chunks", impls, 65536, 128, {
+        "input_bytes": 65536,
+        "view_offset": 0,
+        "chunk_bytes": 128,
+        "param_meaning": "input view byte offset (0 or 1) for hash; write chunk byte size for stream",
+      })
+    }
+    "adler32" => {
+      let impls = ["own-scalar", "own-simd", "mooncrypt"]
+      add_case("check-small", impls, 64, 0, {
+        "input_bytes": 64,
+        "view_offset": 0,
+        "chunk_bytes": 0,
+        "param_meaning": "input view byte offset (0 or 1) for check; update chunk byte size for stream",
+        "initial_adler32": 1,
+      })
+      add_case("check-small", impls, 1024, 0, {
+        "input_bytes": 1024,
+        "view_offset": 0,
+        "chunk_bytes": 0,
+        "param_meaning": "input view byte offset (0 or 1) for check; update chunk byte size for stream",
+        "initial_adler32": 1,
+      })
+      add_case("check-mid", impls, 4096, 0, {
+        "input_bytes": 4096,
+        "view_offset": 0,
+        "chunk_bytes": 0,
+        "param_meaning": "input view byte offset (0 or 1) for check; update chunk byte size for stream",
+        "initial_adler32": 1,
+      })
+      add_case("check-mid", impls, 4096, 1, {
+        "input_bytes": 4096,
+        "view_offset": 1,
+        "chunk_bytes": 0,
+        "param_meaning": "input view byte offset (0 or 1) for check; update chunk byte size for stream",
+        "initial_adler32": 1,
+      })
+      add_case("check-mid", impls, 65536, 0, {
+        "input_bytes": 65536,
+        "view_offset": 0,
+        "chunk_bytes": 0,
+        "param_meaning": "input view byte offset (0 or 1) for check; update chunk byte size for stream",
+        "initial_adler32": 1,
+      })
+      add_case("check-mid", impls, 65536, 1, {
+        "input_bytes": 65536,
+        "view_offset": 1,
+        "chunk_bytes": 0,
+        "param_meaning": "input view byte offset (0 or 1) for check; update chunk byte size for stream",
+        "initial_adler32": 1,
+      })
+      add_case("check-bulk", impls, 1048576, 0, {
+        "input_bytes": 1048576,
+        "view_offset": 0,
+        "chunk_bytes": 0,
+        "param_meaning": "input view byte offset (0 or 1) for check; update chunk byte size for stream",
+        "initial_adler32": 1,
+      })
+      add_case("check-bulk", impls, 1048576, 1, {
+        "input_bytes": 1048576,
+        "view_offset": 1,
+        "chunk_bytes": 0,
+        "param_meaning": "input view byte offset (0 or 1) for check; update chunk byte size for stream",
+        "initial_adler32": 1,
+      })
+      add_case("stream-64k", impls, 65536, 1024, {
+        "input_bytes": 65536,
+        "view_offset": 0,
+        "chunk_bytes": 1024,
+        "param_meaning": "input view byte offset (0 or 1) for check; update chunk byte size for stream",
+        "initial_adler32": 1,
+      })
+      add_case("stream-64k", impls, 65536, 4096, {
+        "input_bytes": 65536,
+        "view_offset": 0,
+        "chunk_bytes": 4096,
+        "param_meaning": "input view byte offset (0 or 1) for check; update chunk byte size for stream",
+        "initial_adler32": 1,
+      })
+      add_case("stream-1m", impls, 1048576, 4096, {
+        "input_bytes": 1048576,
+        "view_offset": 0,
+        "chunk_bytes": 4096,
+        "param_meaning": "input view byte offset (0 or 1) for check; update chunk byte size for stream",
+        "initial_adler32": 1,
+      })
+      add_case("stream-1m", impls, 1048576, 16384, {
+        "input_bytes": 1048576,
+        "view_offset": 0,
+        "chunk_bytes": 16384,
+        "param_meaning": "input view byte offset (0 or 1) for check; update chunk byte size for stream",
+        "initial_adler32": 1,
+      })
+    }
+    "varint" => {
+      let impls = ["own-scalar", "own-simd", "moonvar"]
+      add_case("enc-one", impls, 1, 0, {
+        "input_bytes": 0,
+        "value_count": 1,
+        "param_meaning": "enc-one: value variant seed (0 or 1) with size=canonical LEB128 byte length; dec-one: input view byte length=size and at byte offset=param; enc-seq/dec-seq: value distribution code (0=tiny 0..255, 1=mixed 1..10B u64, 2=32-bit u32 range) with size=value count",
+      })
+      add_case("enc-one", impls, 2, 0, {
+        "input_bytes": 0,
+        "value_count": 1,
+        "param_meaning": "enc-one: value variant seed (0 or 1) with size=canonical LEB128 byte length; dec-one: input view byte length=size and at byte offset=param; enc-seq/dec-seq: value distribution code (0=tiny 0..255, 1=mixed 1..10B u64, 2=32-bit u32 range) with size=value count",
+      })
+      add_case("enc-one", impls, 2, 1, {
+        "input_bytes": 0,
+        "value_count": 1,
+        "param_meaning": "enc-one: value variant seed (0 or 1) with size=canonical LEB128 byte length; dec-one: input view byte length=size and at byte offset=param; enc-seq/dec-seq: value distribution code (0=tiny 0..255, 1=mixed 1..10B u64, 2=32-bit u32 range) with size=value count",
+      })
+      add_case("enc-one", impls, 3, 0, {
+        "input_bytes": 0,
+        "value_count": 1,
+        "param_meaning": "enc-one: value variant seed (0 or 1) with size=canonical LEB128 byte length; dec-one: input view byte length=size and at byte offset=param; enc-seq/dec-seq: value distribution code (0=tiny 0..255, 1=mixed 1..10B u64, 2=32-bit u32 range) with size=value count",
+      })
+      add_case("enc-one", impls, 5, 0, {
+        "input_bytes": 0,
+        "value_count": 1,
+        "param_meaning": "enc-one: value variant seed (0 or 1) with size=canonical LEB128 byte length; dec-one: input view byte length=size and at byte offset=param; enc-seq/dec-seq: value distribution code (0=tiny 0..255, 1=mixed 1..10B u64, 2=32-bit u32 range) with size=value count",
+      })
+      add_case("enc-one", impls, 8, 0, {
+        "input_bytes": 0,
+        "value_count": 1,
+        "param_meaning": "enc-one: value variant seed (0 or 1) with size=canonical LEB128 byte length; dec-one: input view byte length=size and at byte offset=param; enc-seq/dec-seq: value distribution code (0=tiny 0..255, 1=mixed 1..10B u64, 2=32-bit u32 range) with size=value count",
+      })
+      add_case("enc-one", impls, 10, 0, {
+        "input_bytes": 0,
+        "value_count": 1,
+        "param_meaning": "enc-one: value variant seed (0 or 1) with size=canonical LEB128 byte length; dec-one: input view byte length=size and at byte offset=param; enc-seq/dec-seq: value distribution code (0=tiny 0..255, 1=mixed 1..10B u64, 2=32-bit u32 range) with size=value count",
+      })
+      add_case("dec-one", impls, 10, 0, {
+        "input_bytes": 10,
+        "value_count": 1,
+        "param_meaning": "enc-one: value variant seed (0 or 1) with size=canonical LEB128 byte length; dec-one: input view byte length=size and at byte offset=param; enc-seq/dec-seq: value distribution code (0=tiny 0..255, 1=mixed 1..10B u64, 2=32-bit u32 range) with size=value count",
+      })
+      add_case("dec-one", impls, 10, 1, {
+        "input_bytes": 10,
+        "value_count": 1,
+        "param_meaning": "enc-one: value variant seed (0 or 1) with size=canonical LEB128 byte length; dec-one: input view byte length=size and at byte offset=param; enc-seq/dec-seq: value distribution code (0=tiny 0..255, 1=mixed 1..10B u64, 2=32-bit u32 range) with size=value count",
+      })
+      add_case("dec-one", impls, 16, 0, {
+        "input_bytes": 16,
+        "value_count": 1,
+        "param_meaning": "enc-one: value variant seed (0 or 1) with size=canonical LEB128 byte length; dec-one: input view byte length=size and at byte offset=param; enc-seq/dec-seq: value distribution code (0=tiny 0..255, 1=mixed 1..10B u64, 2=32-bit u32 range) with size=value count",
+      })
+      add_case("dec-one", impls, 16, 1, {
+        "input_bytes": 16,
+        "value_count": 1,
+        "param_meaning": "enc-one: value variant seed (0 or 1) with size=canonical LEB128 byte length; dec-one: input view byte length=size and at byte offset=param; enc-seq/dec-seq: value distribution code (0=tiny 0..255, 1=mixed 1..10B u64, 2=32-bit u32 range) with size=value count",
+      })
+      add_case("dec-one", impls, 32, 0, {
+        "input_bytes": 32,
+        "value_count": 1,
+        "param_meaning": "enc-one: value variant seed (0 or 1) with size=canonical LEB128 byte length; dec-one: input view byte length=size and at byte offset=param; enc-seq/dec-seq: value distribution code (0=tiny 0..255, 1=mixed 1..10B u64, 2=32-bit u32 range) with size=value count",
+      })
+      add_case("enc-seq", impls, 128, 0, {
+        "input_bytes": 0,
+        "value_count": 128,
+        "param_meaning": "enc-one: value variant seed (0 or 1) with size=canonical LEB128 byte length; dec-one: input view byte length=size and at byte offset=param; enc-seq/dec-seq: value distribution code (0=tiny 0..255, 1=mixed 1..10B u64, 2=32-bit u32 range) with size=value count",
+      })
+      add_case("enc-seq", impls, 128, 1, {
+        "input_bytes": 0,
+        "value_count": 128,
+        "param_meaning": "enc-one: value variant seed (0 or 1) with size=canonical LEB128 byte length; dec-one: input view byte length=size and at byte offset=param; enc-seq/dec-seq: value distribution code (0=tiny 0..255, 1=mixed 1..10B u64, 2=32-bit u32 range) with size=value count",
+      })
+      add_case("enc-seq", impls, 4096, 0, {
+        "input_bytes": 0,
+        "value_count": 4096,
+        "param_meaning": "enc-one: value variant seed (0 or 1) with size=canonical LEB128 byte length; dec-one: input view byte length=size and at byte offset=param; enc-seq/dec-seq: value distribution code (0=tiny 0..255, 1=mixed 1..10B u64, 2=32-bit u32 range) with size=value count",
+      })
+      add_case("enc-seq", impls, 4096, 1, {
+        "input_bytes": 0,
+        "value_count": 4096,
+        "param_meaning": "enc-one: value variant seed (0 or 1) with size=canonical LEB128 byte length; dec-one: input view byte length=size and at byte offset=param; enc-seq/dec-seq: value distribution code (0=tiny 0..255, 1=mixed 1..10B u64, 2=32-bit u32 range) with size=value count",
+      })
+      add_case("enc-seq", impls, 4096, 2, {
+        "input_bytes": 0,
+        "value_count": 4096,
+        "param_meaning": "enc-one: value variant seed (0 or 1) with size=canonical LEB128 byte length; dec-one: input view byte length=size and at byte offset=param; enc-seq/dec-seq: value distribution code (0=tiny 0..255, 1=mixed 1..10B u64, 2=32-bit u32 range) with size=value count",
+      })
+      add_case("enc-seq", impls, 65536, 1, {
+        "input_bytes": 0,
+        "value_count": 65536,
+        "param_meaning": "enc-one: value variant seed (0 or 1) with size=canonical LEB128 byte length; dec-one: input view byte length=size and at byte offset=param; enc-seq/dec-seq: value distribution code (0=tiny 0..255, 1=mixed 1..10B u64, 2=32-bit u32 range) with size=value count",
+      })
+      add_case("dec-seq", impls, 128, 0, {
+        "input_bytes": 128,
+        "value_count": 128,
+        "param_meaning": "enc-one: value variant seed (0 or 1) with size=canonical LEB128 byte length; dec-one: input view byte length=size and at byte offset=param; enc-seq/dec-seq: value distribution code (0=tiny 0..255, 1=mixed 1..10B u64, 2=32-bit u32 range) with size=value count",
+      })
+      add_case("dec-seq", impls, 128, 1, {
+        "input_bytes": 128,
+        "value_count": 128,
+        "param_meaning": "enc-one: value variant seed (0 or 1) with size=canonical LEB128 byte length; dec-one: input view byte length=size and at byte offset=param; enc-seq/dec-seq: value distribution code (0=tiny 0..255, 1=mixed 1..10B u64, 2=32-bit u32 range) with size=value count",
+      })
+      add_case("dec-seq", impls, 4096, 0, {
+        "input_bytes": 4096,
+        "value_count": 4096,
+        "param_meaning": "enc-one: value variant seed (0 or 1) with size=canonical LEB128 byte length; dec-one: input view byte length=size and at byte offset=param; enc-seq/dec-seq: value distribution code (0=tiny 0..255, 1=mixed 1..10B u64, 2=32-bit u32 range) with size=value count",
+      })
+      add_case("dec-seq", impls, 4096, 1, {
+        "input_bytes": 4096,
+        "value_count": 4096,
+        "param_meaning": "enc-one: value variant seed (0 or 1) with size=canonical LEB128 byte length; dec-one: input view byte length=size and at byte offset=param; enc-seq/dec-seq: value distribution code (0=tiny 0..255, 1=mixed 1..10B u64, 2=32-bit u32 range) with size=value count",
+      })
+      add_case("dec-seq", impls, 4096, 2, {
+        "input_bytes": 4096,
+        "value_count": 4096,
+        "param_meaning": "enc-one: value variant seed (0 or 1) with size=canonical LEB128 byte length; dec-one: input view byte length=size and at byte offset=param; enc-seq/dec-seq: value distribution code (0=tiny 0..255, 1=mixed 1..10B u64, 2=32-bit u32 range) with size=value count",
+      })
+      add_case("dec-seq", impls, 65536, 1, {
+        "input_bytes": 65536,
+        "value_count": 65536,
+        "param_meaning": "enc-one: value variant seed (0 or 1) with size=canonical LEB128 byte length; dec-one: input view byte length=size and at byte offset=param; enc-seq/dec-seq: value distribution code (0=tiny 0..255, 1=mixed 1..10B u64, 2=32-bit u32 range) with size=value count",
+      })
+    }
     other => fail("Unknown port inventory: \{other}")
   }
   cases
@@ -2482,6 +3007,56 @@ fn port_comparison_deps(dir : String, _toolchain : String) -> Json raise {
           "api": "u8-to-u16: utf16.encode(utf8.decode(view, ignore_bom=false), bom=false, Little); u16-to-u8: utf8.encode(utf16.decode(view, ignore_bom=false, Little), bom=false); validate-16le: utf16.decode success Bool (allocates String on valid inputs); u16-utf8-len: utf8.encode(utf16.decode(...)).length() (full decode+encode allocation for length only)",
         },
       ]
+    "lz4" =>
+      [
+        {
+          "label": "gaato",
+          "package": "gaato/lz4",
+          "version": "0.1.1",
+          "license": "Apache-2.0",
+          "api": "compress_block(BytesView, acceleration=1) and decompress_block(BytesView, max_output=size) on raw LZ4 blocks with default no dictionary (no timed input conversion; same compressed stream prepared by own scalar compress for d-* cases)",
+        },
+      ]
+    "blake2" =>
+      [
+        {
+          "label": "mooncrypt",
+          "package": "moonbitstack/mooncrypt/hash/blake2",
+          "version": "0.5.2",
+          "license": "Apache-2.0",
+          "api": "hash(BytesView, len=L, key=K) (default Blake2b kind) on hash-* and Hasher::new(len=64)/write/finish() on stream-* (fresh hasher per timed call, non-consuming finish)",
+        },
+      ]
+    "sha256" =>
+      [
+        {
+          "label": "mooncrypt",
+          "package": "moonbitstack/mooncrypt/hash/sha2",
+          "version": "0.5.2",
+          "license": "Apache-2.0",
+          "api": "hash(BytesView) (default Sha256 kind) on hash-* and Hasher::new()/write/finish() on stream-* (fresh hasher per timed call, non-consuming finish)",
+        },
+      ]
+    "adler32" =>
+      [
+        {
+          "label": "mooncrypt",
+          "package": "moonbitstack/mooncrypt/sum/adler32",
+          "version": "0.5.2",
+          "license": "Apache-2.0",
+          "api": "adler32(BytesView) on check-* and Adler32::new()/update/value() on stream-* (fresh counter per timed call starting at 1, non-consuming value())",
+        },
+      ]
+    "varint" =>
+      [
+        {
+          "label": "moonvar",
+          "package": "moonbitstack/moonvar/leb128",
+          "version": "0.4.0",
+          "license": "Apache-2.0",
+          "api": "encode(UInt64) on enc-one, decode(BytesView, at=param) on dec-one, Buffer()+write loop then to_bytes() on enc-seq (fresh Buffer per timed call), and loop of decode(BytesView, at=offset) into fresh Array[UInt64] on dec-seq",
+        },
+      ]
     other => fail("Unknown port comparison deps: \{other}")
   }
 }
@@ -2584,6 +3159,61 @@ fn port_upstream(dir : String) -> Json raise {
         "license": "MIT",
         "timed": false,
       }
+    "lz4" =>
+      {
+        "package": "lz4",
+        "version": "v1.10.0",
+        "repository": "https://github.com/lz4/lz4",
+        "path_in_vcs": "lib",
+        "revision": "ebb370ca83af193212df4dcbadcc5d87bc0de2f0",
+        "license": "BSD-2-Clause",
+        "scope": "LZ4 block format (compress/decompress), not the LZ4 frame format",
+        "timed": false,
+      }
+    "blake2" =>
+      {
+        "package": "blake2b_simd",
+        "version": "1.0.5",
+        "repository": "https://github.com/oconnor663/blake2_simd",
+        "path_in_vcs": "blake2b",
+        "revision": "47714dc3c424e82213d7f2eb4a833e3843017be5",
+        "license": "MIT",
+        "scope": "BLAKE2b sequential (fanout=1, max_depth=1), unkeyed and keyed, digest 1..64 bytes; no tree mode or salt/personal",
+        "timed": false,
+      }
+    "sha256" =>
+      {
+        "package": "sha2",
+        "version": "0.11.3",
+        "repository": "https://github.com/RustCrypto/hashes",
+        "path_in_vcs": "sha2",
+        "revision": "7e226b747492b69c28aeab39036ac2e0478aebe3",
+        "license": "MIT",
+        "scope": "SHA-256 only (software portable SIMD schedule, no hardware SHA-NI extension); upstream dual MIT OR Apache-2.0, MIT selected",
+        "timed": false,
+      }
+    "adler32" =>
+      {
+        "package": "zlib-ng",
+        "version": "2.4.0-dev (ZLIBNG_VERSION 2.4.0)",
+        "repository": "https://github.com/zlib-ng/zlib-ng",
+        "path_in_vcs": ".",
+        "revision": "36f1c6299900b4268d95c62cd764e68f1d1b7810",
+        "license": "Zlib",
+        "scope": "Adler-32 checksum with zlib finalized-state initial/continuation convention",
+        "timed": false,
+      }
+    "varint" =>
+      {
+        "package": "varint-simd",
+        "version": "0.4.1",
+        "repository": "https://github.com/as-com/varint-simd",
+        "path_in_vcs": ".",
+        "revision": "0952d92bd547da51d189b9b34ee88ff4474db8b6",
+        "license": "MIT",
+        "scope": "Unsigned LEB128 (u64) scalar codec and SIMD bulk framing; BMI2 pdep/pext hardware feature path excluded; upstream dual MIT OR Apache-2.0, MIT selected",
+        "timed": false,
+      }
     other => fail("Unknown port upstream: \{other}")
   }
 }
@@ -2655,6 +3285,41 @@ fn port_workload_metadata(dir : String, reversed : Bool) -> Json raise {
         "Input BytesView byte length view.length() read per timed call (UTF-8 bytes for u8-to-u16, UTF-16LE bytes for u16-to-u8, validate-16le, u16-utf8-len)",
         "View byte offset within backing Bytes (view.start_offset(), 0 or 1)", "own-scalar/own-simd public calls with simd=false/true plus core decode+encode / decode-validity / decode+encode.length adapters inside timed callbacks and bench.keep(result)",
         "core_adaptation", "Core has no direct byte-to-byte UTF-8<->UTF-16LE, non-allocating UTF-16 validator, or length-only UTF-16->UTF-8 API, so core adapters allocate an intermediate String (and output Bytes for conversions/length) inside timing while our is_valid_utf16le and utf8_length_from_utf16le allocate nothing",
+      )
+    "lz4" =>
+      (
+        "uncompressed input view byte length (for both c-* compress and d-* decompress cases, so throughput GiB/s always uses uncompressed bytes read on c-* and uncompressed bytes produced on d-*)",
+        "input view byte offset in backing Bytes for c-* compress cases (0 or 1); compressed view byte offset in backing Bytes for d-* decompress cases (0, or 1 for d-zero-64k and d-offset-1)",
+        "Fresh LZ4 block compression into a newly allocated output buffer (compress_bound allocation included) or safe bounded block decompression allocating fresh working/output storage, plus bench.keep(result); no timed input materialization (BytesView passed directly to all three labels)",
+        "adapter_symmetry", "c-* passes the identical uncompressed BytesView to all labels; d-* compresses orig once outside timing with our scalar compressor so all three labels decode the exact same LZ4 block view at offset param, and gaato max_output is passed size (uncompressed size). LZ4 block format only (no frame header, content checksum, or dictionary).",
+      )
+    "blake2" =>
+      (
+        "input view byte length for one-shot hash-* cases and total byte count across all pre-sliced chunks for stream-* cases",
+        "input view byte offset in backing Bytes (0 or 1) for hash-* cases; pre-sliced write chunk byte size (1024, 4096, 16384, or 128) for stream-* cases",
+        "One-shot hash() allocating fresh digest Bytes, or fresh Hasher::new construction plus write() over pre-sliced chunks and non-consuming digest()/finish() producing fresh digest Bytes, plus bench.keep(result); no timed input conversion",
+        "keyed_and_stream_adaptation", "hash-keyed uses a fixed prebuilt 32-byte key and length=32 (key block compression included inside each timed call for all labels); hash-len32 measures 32-byte unkeyed truncation. stream-* constructs a fresh hasher inside timing for all three labels with identical pre-sliced chunk views and non-consuming final digest.",
+      )
+    "sha256" =>
+      (
+        "input view byte length for one-shot hash-* cases and total byte count across all pre-sliced chunks for stream-* cases (0 for hash-empty, reported in ns)",
+        "input view byte offset in backing Bytes (0 or 1) for hash-* cases; pre-sliced write chunk byte size (1024, 4096, 16384, or 128) for stream-* cases",
+        "One-shot hash() allocating fresh 32-byte digest Bytes, or fresh Hasher::new construction plus write() over pre-sliced chunks and non-consuming digest()/finish() producing fresh digest Bytes, plus bench.keep(result); no timed input conversion",
+        "no_sha_ni_and_stream_adaptation", "Portable software SIMD only: neither our kernels nor these MoonBit adapters use CPU SHA-NI instructions (no runtime SHA-NI feature path in either MoonBit library). hash-empty is reported in ns because 0 bytes yields undefined GiB/s. stream-* constructs a fresh hasher inside timing symmetrically for all three labels.",
+      )
+    "adler32" =>
+      (
+        "input view byte length for one-shot check-* cases and total byte count across all pre-sliced update chunks for stream-* cases",
+        "input view byte offset in backing Bytes (0 or 1) for check-* cases; pre-sliced update chunk byte size (1024, 4096, or 16384) for stream-* cases",
+        "One-shot adler32() returning UInt32, or fresh Adler32::new construction plus update() over pre-sliced chunks and non-consuming value(), plus bench.keep(result); no timed input conversion or result heap allocation",
+        "initial_state_and_stream_adaptation", "All benchmark cases use initial=1 (matching mooncrypt adler32 default); non-1 initial continuation is verified in correctness tests. stream-* constructs a fresh Adler32 counter inside timing symmetrically for all three labels and calls non-consuming value().",
+      )
+    "varint" =>
+      (
+        "canonical LEB128 byte length L of the value for enc-one (1, 2, 3, 5, 8, 10); backing BytesView byte length V for dec-one (10, 16, 32); number of u64 values N for enc-seq and dec-seq (128, 4096, 65536)",
+        "value variant seed (0 or 1, selecting 1/4 or 3/4 of the canonical length range) for enc-one; decode at byte offset (0 or 1) inside the view for dec-one; value distribution code (0 = tiny 0..255, 1 = mixed 1..10-byte u64, 2 = 32-bit range u32 values) for enc-seq and dec-seq",
+        "Single encode_u64 allocating fresh Bytes or decode_u64 returning (UInt64, Int); bulk encode allocating fresh output Bytes (ours via exact-size two-pass FixedArray, moonvar via fresh core Buffer plus @mv.write per element then to_bytes()); bulk decode allocating fresh Array[UInt64] (ours directly, moonvar via Array::make(n, 0UL) and loop of @mv.decode with running at offset); all results kept via bench.keep",
+        "allocation_and_overlong_notes", "enc-one allocates fresh Bytes per call in all three labels (ours exact-size FixedArray reinterpret vs moonvar encode). enc-seq moonvar adapter uses core Buffer write per element plus to_bytes(), which copies the accumulated buffer into fresh Bytes, whereas ours computes exact length in pass 1 and writes once into one FixedArray in pass 2 (fewer intermediate buffer growth copies; documented adapter cost). dec-seq allocates fresh Array[UInt64] inside timing in all three labels. Benchmarks use canonical encodings only; for malformed/overflowing 10th octets our decode_u64 raises Overflow while moonvar may truncate bits (tested separately outside timed cases).",
       )
     other => fail("Unknown port workload metadata: \{other}")
   }

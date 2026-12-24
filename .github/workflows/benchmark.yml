@@ -32,6 +32,11 @@ on:
           - jsonscan
           - transcode
           - hashbrown
+          - lz4
+          - blake2
+          - sha256
+          - adler32
+          - varint
       libraries:
         description: Optional comma-separated library names to measure (overrides scope)
         type: string

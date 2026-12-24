@@ -1,0 +1,52 @@
+SHA-256 (RustCrypto sha2)
+Package: sha2 (crates.io package "sha2", sha2 in the repository)
+Version: 0.11.3
+Repository: https://github.com/RustCrypto/hashes
+path_in_vcs: sha2
+Revision: 7e226b747492b69c28aeab39036ac2e0478aebe3
+Upstream license expression: MIT OR Apache-2.0
+Chosen upstream license for adapted portions: MIT (full text in LICENSE-MIT)
+Original MoonBit contributions: MIT (see LICENSE)
+
+This MoonBit module adapts upstream RustCrypto sha2 SHA-256 code and algorithms
+from:
+
+- sha2/src/consts.rs: SHA-256 initial hash values (`H256_256`) and the 64 round
+  constants (`SHA256_RK`, FIPS 180-4 sections 5.3.3 and 4.2.2). Ported in
+  `sha256/constants.mbt` and inlined as vector/scalar constants in
+  `sha256/scalar.mbt` and `sha256/simd.mbt`.
+- sha2/src/sha256/soft.rs and sha2/src/sha256/soft/compact.rs (with
+  `soft/unroll.rs` round structure): small sigma (`sig0`, `sig1`) and big sigma
+  (`sum0`, `sum1`) functions, `ch` and `maj` boolean functions, 64-word message
+  schedule recurrence, 64 compression rounds with wrapping `u32` arithmetic,
+  and feed-forward state addition. Ported and straight-line unrolled with local
+  `a..h` variables in `sha256/scalar.mbt`.
+- sha2/src/sha256/wasm32_simd128.rs: portable SIMD128 SHA-256 compression
+  layout and schedule pipeline (`compress`, `load_data`, `rounds_0_47`,
+  `rounds_48_63`, `sha256_update_x`, `sha_round`, `accumulate_state`):
+  `x` sliding window of four raw 4-word `V128` schedule vectors without `K`,
+  and `ms` group vectors holding `W[4g..4g+4] + K[4g..4g+4]` with `K` pre-added
+  in all four lanes for every group (so rounds 48..63 reuse the final `ms`
+  vectors without further schedule updates or `K` additions). Ported in
+  `sha256/simd.mbt` using portable `V128` `i32x4` shifts, masks, additions, and
+  rotations. The lane selections in `sha256_update_x` are algebraically
+  regrouped into two one-lane shifts (`sched_t0`/`sched_t3`), `sig0_v`/`sig1_v`,
+  and `[v2, v3, 0, 0]` / `[0, 0, v0, v1]` placements (`shift23_to_01` /
+  `shift01_to_23`) (verified equivalent).
+
+Adaptation notes: on `native` (SSE2 baseline without SSSE3), `bswap32_v` uses
+32-bit shift/mask/or byte swapping and cross-vector lane permutations use
+`v128_store`/`v128_load` through scratch and schedule-window `FixedArray[Byte]`
+buffers (128-byte `scratch` with pre-stored zero slots plus 256-byte `wbuf`)
+allocated once per block-run outside the block loop, avoiding
+`i8x16_shuffle`/`i8x16_swizzle` scalar fallbacks.
+On `wasm` (linear-memory WebAssembly with SIMD128), those permutations and the
+byte swap use single-instruction `@simd.i8x16_shuffle`. All 64 rounds are
+unrolled with local `UInt32` variables and constant lane indices. SHA-224,
+SHA-512/SHA-384/SHA-512/224/SHA-512/256, hardware SHA-NI (`x86_sha.rs`),
+AArch64 SHA2, LoongArch, and RISC-V `zknh` backends, `cpufeatures` runtime CPU
+dispatch, Rust `digest` trait adapters, OID/zeroize features, and the low-level
+`hazmat` `compress256` API are outside this module's scope. Upstream mutable
+state cloning patterns are adapted to MoonBit `Hasher` with non-consuming
+`digest()`, explicit `reset()`, and independent deep `copy()`. See `README.md`
+for details and `LICENSE-MIT` for the upstream MIT license text.

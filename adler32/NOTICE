@@ -1,0 +1,53 @@
+ZLIB-NG (Adler-32)
+Package: zlib-ng
+Version: 2.4.0-dev (ZLIBNG_VERSION 2.4.0)
+Repository: https://github.com/zlib-ng/zlib-ng
+path_in_vcs: .
+Revision: 36f1c6299900b4268d95c62cd764e68f1d1b7810
+Upstream license expression: Zlib
+Chosen upstream license for adapted portions: Zlib (full text in LICENSE-zlib)
+Original MoonBit contributions: MIT (see LICENSE)
+Upstream copyright notices:
+  (C) 1995-2024 Jean-loup Gailly and Mark Adler (LICENSE.md)
+  Copyright (C) 1995-2011, 2016 Mark Adler (adler32.c, adler32_p.h,
+    arch/generic/adler32_c.c)
+  Copyright (C) 1995-2011 Mark Adler; authors Adam Stylinski, Brian Bockelman
+    (arch/x86/adler32_ssse3.c, arch/x86/adler32_ssse3_p.h)
+  Copyright (C) 1995-2011 Mark Adler; authors Adam Stylinski, Brian Bockelman
+    (arch/x86/adler32_sse42.c)
+
+This MoonBit module adapts upstream Adler-32 algorithms and conventions from:
+
+- adler32.c and adler32_p.h: `BASE = 65521U`, `NMAX = 5552` deferral bound
+  ("largest n such that 255n(n+1)/2 + (n+1)(BASE-1) <= 2^32-1"), decomposition
+  of a packed checksum into `s1 = adler & 0xffff` and `s2 = (adler >> 16) & 0xffff`,
+  batch-wise modulo reduction and recombination `adler | (sum2 << 16)`, 4-byte
+  unrolled `ADLER_DO4` scalar accumulation structure, and continuation from a
+  prior finalized checksum (`adler32_z` / `adler32` entry convention).
+- arch/generic/adler32_c.c: generic scalar batch loop processing at most `NMAX`
+  bytes per modulo reduction and reducing remaining `< NMAX` tail sums once.
+  Ported in `adler32/scalar.mbt` using `UInt64` batch accumulators and 4-byte
+  unrolled steps instead of `uint32_t` sums and 64-bit SWAR (`adler32_swar`)
+  multiplications.
+- arch/x86/adler32_ssse3.c, arch/x86/adler32_ssse3_p.h, and
+  arch/x86/adler32_sse42.c: periodic modulo reduction over bounded vector
+  spans, vector-aligned inner batches, and the identity that incoming `s1`
+  enters `s2` via `k * s1_old` once per vector span so vector accumulators can
+  start from zero (`vs1`/`vs2` structure). Mapped in `adler32/simd.mbt` onto
+  portable `V128` `i16x8` and `i32x4` lane operations (`i16x8_extend_*_u`,
+  `i16x8_add`, `i16x8_mul`, `i32x4_extend_*_u`, `i32x4_add`, lane extracts).
+
+Adaptation notes: upstream x86 SSSE3/SSE4.2/AVX2 kernels depend on `pshufb`,
+`maddubs` (`pmaddubsw`), `psadbw`, and `pmaddwd`. This port avoids all of them
+along with `i8x16_swizzle`/`i8x16_shuffle` (which scalarize on SSE2-only native
+baselines): it accumulates per-position byte sums in `i16x8` lanes (`vs1`) and
+running sums of `vs1` (`vs2`) over groups of at most 16 vectors (256 bytes) and
+applies an exact within-vector weight correction at group flush. Unlike
+upstream `adler32_c` (which skips `% BASE` when `len == 0`), both 16-bit halves
+of `initial` are reduced modulo `65521` before accumulation even for empty
+input, matching Python `zlib.adler32(data, initial)` bit-for-bit for every
+`UInt32` `initial` and keeping the continuation law exact for non-canonical
+initial checksums. Upstream `adler32_combine`, `adler32_copy`, `adler32_swar`,
+and runtime CPU-feature dispatch to AVX2/AVX-512/VNNI/NEON kernels are outside
+this module's scope. See `README.md` for algorithm and backend details and
+`LICENSE-zlib` for the full Zlib License text.

@@ -1,0 +1,55 @@
+blake2b_simd
+Package: blake2b_simd (crates.io package "blake2b_simd", blake2b directory in the repository)
+Version: 1.0.5
+Repository: https://github.com/oconnor663/blake2_simd
+path_in_vcs: blake2b
+Revision: 47714dc3c424e82213d7f2eb4a833e3843017be5
+Upstream license expression: MIT
+Chosen upstream license for adapted portions: MIT (full text in LICENSE-MIT, also in LICENSE)
+Original MoonBit contributions: MIT (see LICENSE)
+
+This MoonBit module adapts upstream BLAKE2b code and algorithms from:
+
+- blake2b/src/lib.rs: `IV` initialization vector words and `SIGMA` 12-row
+  message permutation schedule (baked as constants and straight-line indices
+  rather than runtime arrays), `Params::new` sequential defaults (`fanout = 1`,
+  `max_depth = 1`), `Params::to_words` parameter-block XOR (`hash_length`,
+  `key_length << 8`, `fanout << 16`, `max_depth << 24`, zero salt/personal/leaf
+  fields), `Params::key` zero-padded 128-byte key block, `State` (`with_params`,
+  `compress_buffer_if_possible`, `update`, `finalize`) full-buffer deferral
+  and non-consuming finalization semantics, and `state_words_to_bytes`
+  little-endian digest serialization. Adapted in `blake2/api.mbt`,
+  `blake2/constants.mbt`, `blake2/scalar.mbt`, and `blake2/simd.mbt`.
+- blake2b/src/portable.rs: `g` mixing function (64-bit wrapping additions and
+  rotate-right by 32, 24, 16, 63), `round` column/diagonal G index schedule,
+  `compress_block` initial 16-word state (`IV[4] ^ count_low`, `IV[5] ^ count_high`,
+  `IV[6] ^ last_block`, `IV[7] ^ last_node` with `last_node = 0`) and feed-forward
+  `words[i] ^= v[i] ^ v[i+8]`, and `compress1_loop` per-block counter accumulation
+  (`count += count_delta` before compression). Ported as straight-line local
+  variable rounds in `blake2/scalar.mbt` and adapted to `i64x2` vectors in
+  `blake2/simd.mbt`.
+- blake2b/src/guts.rs: 128-bit counter split helpers `count_low`/`count_high`,
+  `flag_word` (`!0` on final block and `0` otherwise), `final_block` handling of
+  full versus partial final blocks, and keyed empty-message behavior (key block
+  padded to 128 bytes is the final block with counter 128). Adapted in
+  `blake2/api.mbt` and `blake2/dispatch.mbt`.
+- blake2b/src/sse41.rs: two-lane (`i64x2`) vector mixing operations (`add` as
+  `_mm_add_epi64`, `xor`, `rot32`/`rot24`/`rot16`/`rot63` as shifts plus OR) and
+  `compress2_transposed` register structure. Upstream `sse41.rs` hashes two
+  independent streams per vector (and `guts.rs` routes single-stream SSE4.1 to
+  `portable`); this module adapts the two-lane `i64x2` G mixing to ONE BLAKE2b
+  stream by packing pairs of column or diagonal G calls into lanes 0 and 1 of
+  eight local `V128` registers, with `align64x2` lane-pair permutations (native
+  SSE2 extract/splat/replace without SSSE3 shuffle; Wasm `i8x16.shuffle`).
+  Ported in `blake2/simd.mbt`.
+
+Adaptation notes: BLAKE2s, BLAKE2bp parallel tree mode, non-sequential tree
+parameters (`fanout != 1`, `max_depth != 1`, `max_leaf_length`, `node_offset`,
+`node_depth`, `inner_hash_length`, `last_node`), salt and personalization inputs,
+runtime CPU feature detection, AVX2 and multi-job parallel stream compression,
+Rust `std::io::Write` integration, and upstream's constant-time `Hash` equality
+wrapper are outside this module's scope. Keys are copied into internal state and
+never aliased; public digests are returned as ordinary MoonBit `Bytes` and
+compared with ordinary `Bytes` equality unless callers use a constant-time
+comparator. See `README.md` for details and `LICENSE-MIT` for the verbatim
+upstream MIT license text.

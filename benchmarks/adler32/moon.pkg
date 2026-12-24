@@ -1,0 +1,8 @@
+import {
+  "justjavac/adler32",
+  "moonbitstack/mooncrypt/sum/adler32" @mc_adler,
+  "moonbitlang/core/bench",
+  "moonbitlang/core/env",
+} for "wbtest"
+
+supported_targets = "native + wasm + wasm-gc + js"

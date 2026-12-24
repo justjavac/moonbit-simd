@@ -1,0 +1,31 @@
+// Generated file, DON'T EDIT IT
+package "justjavac/varint"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn decode_u64(BytesView, at? : Int32, simd? : Bool) -> (UInt64, Int32) raise VarIntError
+
+pub fn decode_u64s(BytesView, Int32, simd? : Bool) -> Array[UInt64] raise VarIntError
+
+pub fn encode_u64(UInt64, simd? : Bool) -> Bytes
+
+pub fn encode_u64s(Array[UInt64], simd? : Bool) -> Bytes
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror VarIntError {
+  Truncated(offset~ : Int32)
+  Overflow(offset~ : Int32)
+  InvalidCount(count~ : Int32)
+}
+pub fn VarIntError::to_string(Self) -> String
+pub impl Show for VarIntError
+
+// Types and methods
+
+// Type aliases
+
+// Traits

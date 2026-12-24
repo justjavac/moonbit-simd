@@ -24,4 +24,9 @@ members = [
   "../jsonscan",
   "../transcode",
   "../hashbrown",
+  "../lz4",
+  "../blake2",
+  "../sha256",
+  "../adler32",
+  "../varint",
 ]

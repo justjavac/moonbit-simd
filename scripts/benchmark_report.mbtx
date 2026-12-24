@@ -4835,7 +4835,7 @@ fn pg(
 ///|
 let port_module_dirs : Array[String] = [
   "hex", "xxhash", "blake3", "chacha20", "csv", "simsort", "levenshtein", "jsonscan",
-  "transcode", "hashbrown",
+  "transcode", "hashbrown", "lz4", "blake2", "sha256", "adler32", "varint",
 ]
 
 ///|
@@ -4856,6 +4856,11 @@ fn port_spec(dir : String) -> PortSpec raise {
     "simsort" => simsort_port_spec()
     "jsonscan" => jsonscan_port_spec()
     "transcode" => transcode_port_spec()
+    "lz4" => lz4_port_spec()
+    "blake2" => blake2_port_spec()
+    "sha256" => sha256_port_spec()
+    "adler32" => adler32_port_spec()
+    "varint" => varint_port_spec()
     other => fail("Unknown port report spec: \{other}")
   }
 }
@@ -5598,6 +5603,1165 @@ fn csv_port_spec() -> PortSpec {
     param_meaning: "view byte offset in backing storage (0 or 1); param 1 also records offset-1 unaligned views",
     method_text: "`parse-*` compares full `Array[Array[String]]` decoding against core `encoding/csv` on identical CSV content and identical rows: ours receives `BytesView` and validates/unescapes/decodes UTF-8 per field, while `core` receives a pre-decoded `StringView` outside timing and performs no UTF-8 decoding. `separators-*` measures the unvalidated stage-1 bitmask separator index (`find_separators`) against an independent scalar parity state machine (`reference`).",
     bottleneck_text: "SIMD strongly accelerates the **stage-1 separator bitmask pass** (`separators-*` from 4 KiB upward: `V128` compares + movemask and portable shift-fold prefix XOR replace upstream's carry-less multiply, avoiding `PCLMULQDQ` while scanning 64 bytes per iteration). In CI `separators` SIMD speedup over `own-scalar` is ~3.9–4.0x on native and ~3.2–3.8x on linear-memory `wasm` (and ~3.2–4.5x vs `reference`), whereas `wasm-gc` and `js` run scalar fallback for separator indexing (`SIMD/scalar` ~1.0x). **Full `parse` is slower than `core` on most backends** (best-ours vs `core` medians across the three OSes: ~0.72–0.73x on native, ~0.85–0.88x on `wasm-gc`, ~0.30–0.37x on `js`, and faster at ~1.46–1.52x on linear-memory `wasm`), and `parse` itself barely differs between `own-simd` and `own-scalar` (~1.0–1.1x SIMD/scalar). Causes: (1) input representation asymmetry — `core` receives an already-decoded UTF-16 `StringView` outside timing and scans/slices UTF-16 directly with zero UTF-8 decoding, while ours reads raw UTF-8 `BytesView` and validates/decodes every field; (2) per-field materialization — ours validates/unescapes and decodes each field via `core/encoding/utf8.decode` into a fresh `String` and allocates nested row arrays, whereas core's single-pass UTF-16 scan avoids per-field UTF-8 calls; (3) on `js` specifically, `@utf8.decode` delegates to the platform `new TextDecoder(...)` (`core/encoding/utf8/decode_js.mbt`), so calling it per field crosses into the native/V8 `TextDecoder` thousands of times per document, explaining why `js` is the weakest backend for `parse` relative to `core`. On linear-memory `wasm`, core's `utf8` decode is pure Wasm code without JS host boundary crossings and core's `StringView` scanning/allocation overhead is relatively heavier, letting our tight byte-index field loop edge ahead. On 48-byte short CSV below the 128-byte SIMD threshold `simd=true` also runs scalar.",
+    groups,
+  }
+}
+
+///|
+fn lz4_port_spec() -> PortSpec {
+  let impls = ["own-scalar", "own-simd", "gaato"]
+  let groups : Array[PortGroup] = []
+  groups.push(
+    pg(
+      "c-ascii-4k",
+      4096,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=4096,
+      show=true,
+      title="LZ4 block compress ascii-4k, 4096 uncompressed input bytes",
+    ),
+  )
+  groups.push(
+    pg(
+      "c-text-64k",
+      65536,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=true,
+      title="LZ4 block compress text-64k, 65536 uncompressed input bytes",
+    ),
+  )
+  groups.push(
+    pg(
+      "c-zero-64k",
+      65536,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=true,
+      title="LZ4 block compress zero-64k, 65536 uncompressed input bytes",
+    ),
+  )
+  groups.push(
+    pg(
+      "c-random-64k",
+      65536,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=true,
+      title="LZ4 block compress random-64k, 65536 uncompressed input bytes",
+    ),
+  )
+  groups.push(
+    pg(
+      "c-repeat-1m",
+      1048576,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=1048576,
+      show=true,
+      title="LZ4 block compress repeat-1m, 1048576 uncompressed input bytes",
+    ),
+  )
+  groups.push(
+    pg(
+      "c-offset-1",
+      32768,
+      1,
+      impls,
+      unit="GiB/s",
+      bytes=32768,
+      show=false,
+      title="LZ4 block compress offset-1, 32768 uncompressed input bytes",
+    ),
+  )
+  groups.push(
+    pg(
+      "c-short-32",
+      32,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=32,
+      show=true,
+      title="LZ4 block compress short-32, 32 uncompressed input bytes",
+    ),
+  )
+  groups.push(
+    pg(
+      "d-ascii-4k",
+      4096,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=4096,
+      show=true,
+      title="LZ4 block decompress ascii-4k, 4096 uncompressed output bytes",
+    ),
+  )
+  groups.push(
+    pg(
+      "d-text-64k",
+      65536,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=true,
+      title="LZ4 block decompress text-64k, 65536 uncompressed output bytes",
+    ),
+  )
+  groups.push(
+    pg(
+      "d-zero-64k",
+      65536,
+      1,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=false,
+      title="LZ4 block decompress zero-64k, 65536 uncompressed output bytes",
+    ),
+  )
+  groups.push(
+    pg(
+      "d-random-64k",
+      65536,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=true,
+      title="LZ4 block decompress random-64k, 65536 uncompressed output bytes",
+    ),
+  )
+  groups.push(
+    pg(
+      "d-repeat-1m",
+      1048576,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=1048576,
+      show=true,
+      title="LZ4 block decompress repeat-1m, 1048576 uncompressed output bytes",
+    ),
+  )
+  groups.push(
+    pg(
+      "d-offset-1",
+      32768,
+      1,
+      impls,
+      unit="GiB/s",
+      bytes=32768,
+      show=true,
+      title="LZ4 block decompress offset-1, 32768 uncompressed output bytes",
+    ),
+  )
+  groups.push(
+    pg(
+      "d-short-32",
+      32,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=32,
+      show=true,
+      title="LZ4 block decompress short-32, 32 uncompressed output bytes",
+    ),
+  )
+  {
+    dir: "lz4",
+    title: "LZ4 block compression and decompression benchmarks (LZ4 v1.10.0 port)",
+    case_count: 42,
+    upstream: {
+      "package": "lz4",
+      "version": "v1.10.0",
+      "repository": "https://github.com/lz4/lz4",
+      "path_in_vcs": "lib",
+      "revision": "ebb370ca83af193212df4dcbadcc5d87bc0de2f0",
+      "license": "BSD-2-Clause",
+      "scope": "LZ4 block format (compress/decompress), not the LZ4 frame format",
+      "timed": false,
+    },
+    comparisons: [
+      {
+        "label": "gaato",
+        "package": "gaato/lz4",
+        "version": "0.1.1",
+        "license": "Apache-2.0",
+        "api": "compress_block(BytesView, acceleration=1) and decompress_block(BytesView, max_output=size) on raw LZ4 blocks with default no dictionary (no timed input conversion; same compressed stream prepared by own scalar compress for d-* cases)",
+      },
+    ],
+    size_meaning: "uncompressed input view byte length (for both c-* compress and d-* decompress cases, so throughput GiB/s always uses uncompressed bytes read on c-* and uncompressed bytes produced on d-*)",
+    param_meaning: "input view byte offset in backing Bytes for c-* compress cases (0 or 1); compressed view byte offset in backing Bytes for d-* decompress cases (0, or 1 for d-zero-64k and d-offset-1)",
+    method_text: "Ports the **LZ4 block format** (not the frame format: no magic number, content-size header, block checksums, or dictionary). Labels are `own-scalar` (`simd=false`), `own-simd` (`simd=true`, which runs vector kernels on `native` and `wasm` and falls back to scalar on `wasm-gc`/`js`), and `gaato` (`gaato/lz4@0.1.1` `compress_block`/`decompress_block` with `acceleration=1`, default no dictionary). All three labels receive identical borrowed `BytesView` slices (view offsets `0` or `1`); no timed `to_owned()` input conversion is needed. Compress cases return fresh `Bytes`; decompress cases pass `max_output=size, expected_size=size` to our decoder and `max_output=size` to `gaato`, with the compressed stream prepared once outside timing by our scalar compressor (cross-verified for byte/round-trip equality with `gaato` outside timing in `verify()`). Throughput in GiB/s is uncompressed payload bytes per second (uncompressed bytes read for `c-*`, uncompressed bytes produced for `d-*`).",
+    bottleneck_text: "Initial qualitative notes (measured CI ratios and root causes are recorded after the CI snapshot run): match-finder hash probes are scalar integer lookups and dominate compress time on high-entropy inputs (`c-random-64k`, `c-short-32`), where SIMD literal/match copy has little work to do and probe/table overhead dominates all labels. Gains for `own-simd` over `own-scalar` are expected mainly on compressible data with long matches (`c-zero-64k`, `c-repeat-1m`, `c-text-64k`) from 16-byte match-extension counting and wide literal/match copies. On `wasm-gc`/`js` `simd=true` uses scalar code so `SIMD/scalar` ratios stay near 1x (small deviations are measurement noise or inlining differences). `gaato` is pure scalar MoonBit; comparisons against it measure algorithm/match-finder and memory-allocation differences as much as SIMD.",
+    groups,
+  }
+}
+
+///|
+fn blake2_port_spec() -> PortSpec {
+  let impls = ["own-scalar", "own-simd", "mooncrypt"]
+  let groups : Array[PortGroup] = []
+  groups.push(
+    pg(
+      "hash-short",
+      64,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=64,
+      show=true,
+      title="BLAKE2b hash-short, 64 input bytes (offset 0, len=64, key=0B)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-chunk",
+      1024,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=1024,
+      show=true,
+      title="BLAKE2b hash-chunk, 1024 input bytes (offset 0, len=64, key=0B)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-chunk",
+      1024,
+      1,
+      impls,
+      unit="GiB/s",
+      bytes=1024,
+      show=false,
+      title="BLAKE2b hash-chunk, 1024 input bytes (offset 1, len=64, key=0B)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-mid",
+      4096,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=4096,
+      show=true,
+      title="BLAKE2b hash-mid, 4096 input bytes (offset 0, len=64, key=0B)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-mid",
+      4096,
+      1,
+      impls,
+      unit="GiB/s",
+      bytes=4096,
+      show=false,
+      title="BLAKE2b hash-mid, 4096 input bytes (offset 1, len=64, key=0B)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-mid",
+      65536,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=false,
+      title="BLAKE2b hash-mid, 65536 input bytes (offset 0, len=64, key=0B)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-mid",
+      65536,
+      1,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=false,
+      title="BLAKE2b hash-mid, 65536 input bytes (offset 1, len=64, key=0B)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-bulk",
+      1048576,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=1048576,
+      show=true,
+      title="BLAKE2b hash-bulk, 1048576 input bytes (offset 0, len=64, key=0B)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-bulk",
+      1048576,
+      1,
+      impls,
+      unit="GiB/s",
+      bytes=1048576,
+      show=true,
+      title="BLAKE2b hash-bulk, 1048576 input bytes (offset 1, len=64, key=0B)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-keyed",
+      4096,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=4096,
+      show=true,
+      title="BLAKE2b hash-keyed, 4096 input bytes (offset 0, len=32, key=32B)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-keyed",
+      65536,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=false,
+      title="BLAKE2b hash-keyed, 65536 input bytes (offset 0, len=32, key=32B)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-len32",
+      4096,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=4096,
+      show=true,
+      title="BLAKE2b hash-len32, 4096 input bytes (offset 0, len=32, key=0B)",
+    ),
+  )
+  groups.push(
+    pg(
+      "stream-64k",
+      65536,
+      1024,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=false,
+      title="streaming BLAKE2b stream-64k 65536 bytes in 1024-byte writes (GiB/s)",
+    ),
+  )
+  groups.push(
+    pg(
+      "stream-64k",
+      65536,
+      4096,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=true,
+      title="streaming BLAKE2b stream-64k 65536 bytes in 4096-byte writes (GiB/s)",
+    ),
+  )
+  groups.push(
+    pg(
+      "stream-1m",
+      1048576,
+      4096,
+      impls,
+      unit="GiB/s",
+      bytes=1048576,
+      show=true,
+      title="streaming BLAKE2b stream-1m 1048576 bytes in 4096-byte writes (GiB/s)",
+    ),
+  )
+  groups.push(
+    pg(
+      "stream-1m",
+      1048576,
+      16384,
+      impls,
+      unit="GiB/s",
+      bytes=1048576,
+      show=false,
+      title="streaming BLAKE2b stream-1m 1048576 bytes in 16384-byte writes (GiB/s)",
+    ),
+  )
+  groups.push(
+    pg(
+      "stream-small-chunks",
+      65536,
+      128,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=false,
+      title="streaming BLAKE2b stream-small-chunks 65536 bytes in 128-byte writes (GiB/s)",
+    ),
+  )
+  {
+    dir: "blake2",
+    title: "BLAKE2b hashing benchmarks (blake2b_simd 1.0.5 port)",
+    case_count: 51,
+    upstream: {
+      "package": "blake2b_simd",
+      "version": "1.0.5",
+      "repository": "https://github.com/oconnor663/blake2_simd",
+      "path_in_vcs": "blake2b",
+      "revision": "47714dc3c424e82213d7f2eb4a833e3843017be5",
+      "license": "MIT",
+      "scope": "BLAKE2b sequential (fanout=1, max_depth=1), unkeyed and keyed, digest 1..64 bytes; no tree mode or salt/personal",
+      "timed": false,
+    },
+    comparisons: [
+      {
+        "label": "mooncrypt",
+        "package": "moonbitstack/mooncrypt/hash/blake2",
+        "version": "0.5.2",
+        "license": "Apache-2.0",
+        "api": "hash(BytesView, len=L, key=K) (default Blake2b kind) on hash-* and Hasher::new(len=64)/write/finish() on stream-* (fresh hasher per timed call, non-consuming finish)",
+      },
+    ],
+    size_meaning: "input view byte length for one-shot hash-* cases and total byte count across all pre-sliced chunks for stream-* cases",
+    param_meaning: "input view byte offset in backing Bytes (0 or 1) for hash-* cases; pre-sliced write chunk byte size (1024, 4096, 16384, or 128) for stream-* cases",
+    method_text: "Ports sequential BLAKE2b (`fanout=1, max_depth=1`, unkeyed and keyed, output lengths 1..64) following `blake2b_simd` 1.0.5 parameter-block and buffering rules. Labels are `own-scalar` (`simd=false`), `own-simd` (`simd=true`, `V128` two-lane `i64x2` G-function rounds on `native` and `wasm`, scalar fallback on `wasm-gc`/`js`), and `mooncrypt` (`moonbitstack/mooncrypt/hash/blake2@0.5.2` with default `Blake2b` kind). One-shot `hash-*` cases pass the identical borrowed `BytesView` directly to all three labels and allocate the returned digest `Bytes` inside timing. `stream-*` cases pre-slice equal chunks outside timing, then inside each timed callback construct a fresh hasher, `write` every chunk, and read a non-consuming final digest (`digest()` for ours, `finish()` for `mooncrypt`) and `bench.keep` it. Every case cross-checks all three digests outside timing in `verify()` and against Python `hashlib.blake2b` vectors in module tests.",
+    bottleneck_text: "Initial qualitative notes (measured CI ratios and root causes are recorded after the CI snapshot run): BLAKE2b is built on 64-bit modular additions and 64-bit rotations on `i64x2` lanes. SIMD processes the column/diagonal steps in parallel 2-lane groups, reducing per-round instruction count relative to scalar `UInt64` code on `native` and `wasm`, while lane-permute steps between diagonal steps cost extra instructions (on native SSE2 without SSSE3, byte shuffles are avoided in favor of shift/or and lane moves). Short messages (`hash-short` 64 B, `hash-keyed` key setup + 1 block) pay fixed parameter-block/key-block setup and finalization costs, limiting speedup; keyed hashing also hashes the padded 128-byte key block before message blocks. On `wasm-gc`/`js` both `simd` settings run scalar code.",
+    groups,
+  }
+}
+
+///|
+fn sha256_port_spec() -> PortSpec {
+  let impls = ["own-scalar", "own-simd", "mooncrypt"]
+  let groups : Array[PortGroup] = []
+  groups.push(
+    pg(
+      "hash-empty",
+      0,
+      0,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="SHA-256 hash-empty, 0 input bytes (offset 0)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-short",
+      64,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=64,
+      show=true,
+      title="SHA-256 hash-short, 64 input bytes (offset 0)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-block",
+      1024,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=1024,
+      show=false,
+      title="SHA-256 hash-block, 1024 input bytes (offset 0)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-block",
+      1024,
+      1,
+      impls,
+      unit="GiB/s",
+      bytes=1024,
+      show=false,
+      title="SHA-256 hash-block, 1024 input bytes (offset 1)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-mid",
+      4096,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=4096,
+      show=true,
+      title="SHA-256 hash-mid, 4096 input bytes (offset 0)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-mid",
+      4096,
+      1,
+      impls,
+      unit="GiB/s",
+      bytes=4096,
+      show=false,
+      title="SHA-256 hash-mid, 4096 input bytes (offset 1)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-mid",
+      65536,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=false,
+      title="SHA-256 hash-mid, 65536 input bytes (offset 0)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-mid",
+      65536,
+      1,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=false,
+      title="SHA-256 hash-mid, 65536 input bytes (offset 1)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-bulk",
+      1048576,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=1048576,
+      show=true,
+      title="SHA-256 hash-bulk, 1048576 input bytes (offset 0)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-bulk",
+      1048576,
+      1,
+      impls,
+      unit="GiB/s",
+      bytes=1048576,
+      show=true,
+      title="SHA-256 hash-bulk, 1048576 input bytes (offset 1)",
+    ),
+  )
+  groups.push(
+    pg(
+      "stream-64k",
+      65536,
+      1024,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=false,
+      title="streaming SHA-256 stream-64k 65536 bytes in 1024-byte writes",
+    ),
+  )
+  groups.push(
+    pg(
+      "stream-64k",
+      65536,
+      4096,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=true,
+      title="streaming SHA-256 stream-64k 65536 bytes in 4096-byte writes",
+    ),
+  )
+  groups.push(
+    pg(
+      "stream-1m",
+      1048576,
+      4096,
+      impls,
+      unit="GiB/s",
+      bytes=1048576,
+      show=true,
+      title="streaming SHA-256 stream-1m 1048576 bytes in 4096-byte writes",
+    ),
+  )
+  groups.push(
+    pg(
+      "stream-1m",
+      1048576,
+      16384,
+      impls,
+      unit="GiB/s",
+      bytes=1048576,
+      show=false,
+      title="streaming SHA-256 stream-1m 1048576 bytes in 16384-byte writes",
+    ),
+  )
+  groups.push(
+    pg(
+      "stream-small-chunks",
+      65536,
+      128,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=false,
+      title="streaming SHA-256 stream-small-chunks 65536 bytes in 128-byte writes",
+    ),
+  )
+  {
+    dir: "sha256",
+    title: "SHA-256 hashing benchmarks (RustCrypto sha2 0.11.3 port)",
+    case_count: 45,
+    upstream: {
+      "package": "sha2",
+      "version": "0.11.3",
+      "repository": "https://github.com/RustCrypto/hashes",
+      "path_in_vcs": "sha2",
+      "revision": "7e226b747492b69c28aeab39036ac2e0478aebe3",
+      "license": "MIT",
+      "scope": "SHA-256 only (software portable SIMD schedule, no hardware SHA-NI extension); upstream dual MIT OR Apache-2.0, MIT selected",
+      "timed": false,
+    },
+    comparisons: [
+      {
+        "label": "mooncrypt",
+        "package": "moonbitstack/mooncrypt/hash/sha2",
+        "version": "0.5.2",
+        "license": "Apache-2.0",
+        "api": "hash(BytesView) (default Sha256 kind) on hash-* and Hasher::new()/write/finish() on stream-* (fresh hasher per timed call, non-consuming finish)",
+      },
+    ],
+    size_meaning: "input view byte length for one-shot hash-* cases and total byte count across all pre-sliced chunks for stream-* cases (0 for hash-empty, reported in ns)",
+    param_meaning: "input view byte offset in backing Bytes (0 or 1) for hash-* cases; pre-sliced write chunk byte size (1024, 4096, 16384, or 128) for stream-* cases",
+    method_text: "Ports SHA-256 only (no SHA-224/512 and no hardware SHA-NI instruction path in either MoonBit implementation) following RustCrypto `sha2` 0.11.3 software portable-SIMD schedule layout on `native` and `wasm` and scalar `soft` rounds when `simd=false` or on `wasm-gc`/`js`. Labels are `own-scalar` (`simd=false`), `own-simd` (`simd=true`), and `mooncrypt` (`moonbitstack/mooncrypt/hash/sha2@0.5.2` default `Sha256`). One-shot `hash-*` cases pass identical borrowed `BytesView` slices directly and allocate fresh 32-byte digests inside timing (`hash-empty` is reported in ns per call since byte throughput for 0 bytes is undefined). `stream-*` cases pre-slice chunks outside timing and construct a fresh hasher inside each timed callback followed by `write` of all chunks and non-consuming `digest()`/`finish()`, kept with `bench.keep`.",
+    bottleneck_text: "Initial qualitative notes (measured CI ratios and root causes are recorded after the CI snapshot run): the 4-way `i32x4` schedule layout computes four message-schedule lanes per vector step, amortizing shifts and rotations on `native` and `wasm`, but 64 rounds of sequential Ch/Maj dependency chains and native big-endian byte-swap / diagonal lane permutes limit peak SIMD scaling (native SSE2 lacks SSSE3 `pshufb`, so byte shuffles/swizzles must not be used there). Small inputs (`hash-empty`, `hash-short`) are dominated by hasher setup, padding block count (1 vs 2 blocks), and digest allocation rather than steady-state rounds. `mooncrypt` is a tuned pure-MoonBit scalar SHA-256, so beating it requires the vector kernel to overcome view/schedule bookkeeping. On `wasm-gc`/`js` `simd=true` falls back to scalar code.",
+    groups,
+  }
+}
+
+///|
+fn adler32_port_spec() -> PortSpec {
+  let impls = ["own-scalar", "own-simd", "mooncrypt"]
+  let groups : Array[PortGroup] = []
+  groups.push(
+    pg(
+      "check-small",
+      64,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=64,
+      show=true,
+      title="Adler-32 one-shot check-small, 64 input bytes (offset 0)",
+    ),
+  )
+  groups.push(
+    pg(
+      "check-small",
+      1024,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=1024,
+      show=false,
+      title="Adler-32 one-shot check-small, 1024 input bytes (offset 0)",
+    ),
+  )
+  groups.push(
+    pg(
+      "check-mid",
+      4096,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=4096,
+      show=true,
+      title="Adler-32 one-shot check-mid, 4096 input bytes (offset 0)",
+    ),
+  )
+  groups.push(
+    pg(
+      "check-mid",
+      4096,
+      1,
+      impls,
+      unit="GiB/s",
+      bytes=4096,
+      show=false,
+      title="Adler-32 one-shot check-mid, 4096 input bytes (offset 1)",
+    ),
+  )
+  groups.push(
+    pg(
+      "check-mid",
+      65536,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=false,
+      title="Adler-32 one-shot check-mid, 65536 input bytes (offset 0)",
+    ),
+  )
+  groups.push(
+    pg(
+      "check-mid",
+      65536,
+      1,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=false,
+      title="Adler-32 one-shot check-mid, 65536 input bytes (offset 1)",
+    ),
+  )
+  groups.push(
+    pg(
+      "check-bulk",
+      1048576,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=1048576,
+      show=true,
+      title="Adler-32 one-shot check-bulk, 1048576 input bytes (offset 0)",
+    ),
+  )
+  groups.push(
+    pg(
+      "check-bulk",
+      1048576,
+      1,
+      impls,
+      unit="GiB/s",
+      bytes=1048576,
+      show=true,
+      title="Adler-32 one-shot check-bulk, 1048576 input bytes (offset 1)",
+    ),
+  )
+  groups.push(
+    pg(
+      "stream-64k",
+      65536,
+      1024,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=false,
+      title="Adler-32 streaming stream-64k 65536 bytes in 1024-byte updates",
+    ),
+  )
+  groups.push(
+    pg(
+      "stream-64k",
+      65536,
+      4096,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=true,
+      title="Adler-32 streaming stream-64k 65536 bytes in 4096-byte updates",
+    ),
+  )
+  groups.push(
+    pg(
+      "stream-1m",
+      1048576,
+      4096,
+      impls,
+      unit="GiB/s",
+      bytes=1048576,
+      show=true,
+      title="Adler-32 streaming stream-1m 1048576 bytes in 4096-byte updates",
+    ),
+  )
+  groups.push(
+    pg(
+      "stream-1m",
+      1048576,
+      16384,
+      impls,
+      unit="GiB/s",
+      bytes=1048576,
+      show=false,
+      title="Adler-32 streaming stream-1m 1048576 bytes in 16384-byte updates",
+    ),
+  )
+  {
+    dir: "adler32",
+    title: "Adler-32 checksum benchmarks (zlib-ng Adler-32 port)",
+    case_count: 36,
+    upstream: {
+      "package": "zlib-ng",
+      "version": "2.4.0-dev (ZLIBNG_VERSION 2.4.0)",
+      "repository": "https://github.com/zlib-ng/zlib-ng",
+      "path_in_vcs": ".",
+      "revision": "36f1c6299900b4268d95c62cd764e68f1d1b7810",
+      "license": "Zlib",
+      "scope": "Adler-32 checksum with zlib finalized-state initial/continuation convention",
+      "timed": false,
+    },
+    comparisons: [
+      {
+        "label": "mooncrypt",
+        "package": "moonbitstack/mooncrypt/sum/adler32",
+        "version": "0.5.2",
+        "license": "Apache-2.0",
+        "api": "adler32(BytesView) on check-* and Adler32::new()/update/value() on stream-* (fresh counter per timed call starting at 1, non-consuming value())",
+      },
+    ],
+    size_meaning: "input view byte length for one-shot check-* cases and total byte count across all pre-sliced update chunks for stream-* cases",
+    param_meaning: "input view byte offset in backing Bytes (0 or 1) for check-* cases; pre-sliced update chunk byte size (1024, 4096, or 16384) for stream-* cases",
+    method_text: "Ports Adler-32 (`MOD_ADLER = 65521`, zlib `NMAX = 5552` deferred modulo convention) following `zlib-ng` SIMD lane accumulation structure. Labels are `own-scalar` (`simd=false`), `own-simd` (`simd=true`, `V128` widening/prefix-weight sums on `native` and `wasm`, scalar on `wasm-gc`/`js`), and `mooncrypt` (`moonbitstack/mooncrypt/sum/adler32@0.5.2`). One-shot `check-*` cases time `adler32(view)` returning a `UInt32` with `initial = 1` on the same borrowed `BytesView` (offsets 0 or 1); `stream-*` cases time a fresh `Adler32::new()` per callback, `update` over pre-sliced chunks, and non-consuming `value()`. All labels return scalars kept with `bench.keep` and are verified equal to Python `zlib.adler32` vectors and `mooncrypt` outside timing.",
+    bottleneck_text: "Initial qualitative notes (measured CI ratios and root causes are recorded after the CI snapshot run): Adler-32 is a chain of `s1 += byte; s2 += s1` accumulations modulo 65521. SIMD must decompose `s2` into a weighted prefix sum over a batch (NMAX-bounded so accumulators cannot overflow) and recombine `s2 += n*s1_old`, which trades serial byte dependency for vector widening/multiplication/horizontal reductions. On `native` SSE2 without SSSE3/SSE4.1 dot-product (`pmaddwd`) shuffles are avoided, so horizontal weighted sums cost more vector instructions than on architectures with hardware dot-product; scalar unrolled MoonBit loops are already very fast per byte. Small buffers (`check-small` 64/1024 B) pay setup/modulo reduction overhead relative to short scalar loops, while large 64 KiB/1 MiB buffers amortize batch setup. On `wasm-gc`/`js` `simd=true` uses scalar code.",
+    groups,
+  }
+}
+
+///|
+fn varint_port_spec() -> PortSpec {
+  let impls = ["own-scalar", "own-simd", "moonvar"]
+  let groups : Array[PortGroup] = []
+  groups.push(
+    pg(
+      "enc-one",
+      1,
+      0,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="enc-one (size=1, param=0, ns/call)",
+    ),
+  )
+  groups.push(
+    pg(
+      "enc-one",
+      2,
+      0,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=false,
+      title="enc-one (size=2, param=0, ns/call)",
+    ),
+  )
+  groups.push(
+    pg(
+      "enc-one",
+      2,
+      1,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=false,
+      title="enc-one (size=2, param=1, ns/call)",
+    ),
+  )
+  groups.push(
+    pg(
+      "enc-one",
+      3,
+      0,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=false,
+      title="enc-one (size=3, param=0, ns/call)",
+    ),
+  )
+  groups.push(
+    pg(
+      "enc-one",
+      5,
+      0,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="enc-one (size=5, param=0, ns/call)",
+    ),
+  )
+  groups.push(
+    pg(
+      "enc-one",
+      8,
+      0,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=false,
+      title="enc-one (size=8, param=0, ns/call)",
+    ),
+  )
+  groups.push(
+    pg(
+      "enc-one",
+      10,
+      0,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="enc-one (size=10, param=0, ns/call)",
+    ),
+  )
+  groups.push(
+    pg(
+      "dec-one",
+      10,
+      0,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=false,
+      title="dec-one (size=10, param=0, ns/call)",
+    ),
+  )
+  groups.push(
+    pg(
+      "dec-one",
+      10,
+      1,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=false,
+      title="dec-one (size=10, param=1, ns/call)",
+    ),
+  )
+  groups.push(
+    pg(
+      "dec-one",
+      16,
+      0,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="dec-one (size=16, param=0, ns/call)",
+    ),
+  )
+  groups.push(
+    pg(
+      "dec-one",
+      16,
+      1,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=false,
+      title="dec-one (size=16, param=1, ns/call)",
+    ),
+  )
+  groups.push(
+    pg(
+      "dec-one",
+      32,
+      0,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=false,
+      title="dec-one (size=32, param=0, ns/call)",
+    ),
+  )
+  groups.push(
+    pg(
+      "enc-seq",
+      128,
+      0,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=false,
+      title="enc-seq (size=128, param=0, ns/call)",
+    ),
+  )
+  groups.push(
+    pg(
+      "enc-seq",
+      128,
+      1,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=false,
+      title="enc-seq (size=128, param=1, ns/call)",
+    ),
+  )
+  groups.push(
+    pg(
+      "enc-seq",
+      4096,
+      0,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="enc-seq (size=4096, param=0, ns/call)",
+    ),
+  )
+  groups.push(
+    pg(
+      "enc-seq",
+      4096,
+      1,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="enc-seq (size=4096, param=1, ns/call)",
+    ),
+  )
+  groups.push(
+    pg(
+      "enc-seq",
+      4096,
+      2,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="enc-seq (size=4096, param=2, ns/call)",
+    ),
+  )
+  groups.push(
+    pg(
+      "enc-seq",
+      65536,
+      1,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=false,
+      title="enc-seq (size=65536, param=1, ns/call)",
+    ),
+  )
+  groups.push(
+    pg(
+      "dec-seq",
+      128,
+      0,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=false,
+      title="dec-seq (size=128, param=0, ns/call)",
+    ),
+  )
+  groups.push(
+    pg(
+      "dec-seq",
+      128,
+      1,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=false,
+      title="dec-seq (size=128, param=1, ns/call)",
+    ),
+  )
+  groups.push(
+    pg(
+      "dec-seq",
+      4096,
+      0,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="dec-seq (size=4096, param=0, ns/call)",
+    ),
+  )
+  groups.push(
+    pg(
+      "dec-seq",
+      4096,
+      1,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="dec-seq (size=4096, param=1, ns/call)",
+    ),
+  )
+  groups.push(
+    pg(
+      "dec-seq",
+      4096,
+      2,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="dec-seq (size=4096, param=2, ns/call)",
+    ),
+  )
+  groups.push(
+    pg(
+      "dec-seq",
+      65536,
+      1,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="dec-seq (size=65536, param=1, ns/call)",
+    ),
+  )
+  {
+    dir: "varint",
+    title: "Unsigned LEB128 varint benchmarks (varint-simd 0.4.1 port)",
+    case_count: 72,
+    upstream: {
+      "package": "varint-simd",
+      "version": "0.4.1",
+      "repository": "https://github.com/as-com/varint-simd",
+      "path_in_vcs": ".",
+      "revision": "0952d92bd547da51d189b9b34ee88ff4474db8b6",
+      "license": "MIT",
+      "scope": "Unsigned LEB128 (u64) scalar codec and SIMD bulk framing; BMI2 pdep/pext hardware feature path excluded; upstream dual MIT OR Apache-2.0, MIT selected",
+      "timed": false,
+    },
+    comparisons: [
+      {
+        "label": "moonvar",
+        "package": "moonbitstack/moonvar/leb128",
+        "version": "0.4.0",
+        "license": "Apache-2.0",
+        "api": "encode(UInt64) on enc-one, decode(BytesView, at=param) on dec-one, Buffer()+write loop then to_bytes() on enc-seq (fresh Buffer per timed call), and loop of decode(BytesView, at=offset) into fresh Array[UInt64] on dec-seq",
+      },
+    ],
+    size_meaning: "canonical LEB128 byte length L of the value for enc-one (1, 2, 3, 5, 8, 10); backing BytesView byte length V for dec-one (10, 16, 32); number of u64 values N for enc-seq and dec-seq (128, 4096, 65536)",
+    param_meaning: "value variant seed (0 or 1, selecting 1/4 or 3/4 of the canonical length range) for enc-one; decode at byte offset (0 or 1) inside the view for dec-one; value distribution code (0 = tiny 0..255, 1 = mixed 1..10-byte u64, 2 = 32-bit range u32 values) for enc-seq and dec-seq",
+    method_text: "Ports unsigned 64-bit LEB128 (`varint-simd` 0.4.1 minus its BMI2 `pdep`/`pext` feature path, which this repository does not assume). Labels are `own-scalar` (`simd=false`), `own-simd` (`simd=true`, vector continuation-byte scans on `native`/`wasm` where profitable with scalar fallback on `wasm-gc`/`js`), and `moonvar` (`moonbitstack/moonvar/leb128@0.4.0`). All cases measure nanoseconds per public call and keep results with `bench.keep`. `enc-one` allocates a fresh `Bytes` per call (`encode_u64` vs `moonvar.encode`); `dec-one` reads a 7-byte canonical value at `at = param` from a larger `BytesView` and returns `(UInt64, Int)`; `enc-seq` compares our two-pass exact-size single-`Bytes` `encode_u64s` against a fresh `Buffer()` plus `@mv.write` loop and `to_bytes()` (all allocating fresh output inside timing); `dec-seq` compares `decode_u64s(stream, N)` against a fresh `Array[UInt64]` plus `N` calls to `@mv.decode` with advancing `at`. All benchmark inputs are canonical encodings and verified equal across all three labels in `verify()` outside timing.",
+    bottleneck_text: "Initial qualitative notes (measured CI ratios and root causes are recorded after the CI snapshot run): LEB128 values are variable-length and sequentially dependent (each next value starts at the previous value's end), so SIMD cannot decode independent lanes without first finding terminator byte positions. Vector continuation-bit masks (`i8x16_bitmask` / movemask) help bulk scanning and locating record boundaries, while single-varint `decode_u64`/`encode_u64` on short values (1-2 bytes) is dominated by branch/length checks, offset bounds checks, and result-tuple handling rather than arithmetic. For `enc-seq` our two-pass exact-size single allocation avoids `Buffer` growth and final `to_bytes()` copy, which can beat `moonvar` even in scalar code; that is an allocation-layout advantage rather than pure SIMD arithmetic. On `wasm-gc`/`js` `simd=true` uses scalar code.",
     groups,
   }
 }

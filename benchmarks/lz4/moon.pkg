@@ -1,0 +1,8 @@
+import {
+  "justjavac/lz4",
+  "gaato/lz4" @lz4cmp,
+  "moonbitlang/core/bench",
+  "moonbitlang/core/env",
+} for "wbtest"
+
+supported_targets = "native + wasm + wasm-gc + js"

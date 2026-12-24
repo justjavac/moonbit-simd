@@ -1,0 +1,8 @@
+import {
+  "justjavac/sha256",
+  "moonbitstack/mooncrypt/hash/sha2" @mc_sha2,
+  "moonbitlang/core/bench",
+  "moonbitlang/core/env",
+} for "wbtest"
+
+supported_targets = "native + wasm + wasm-gc + js"

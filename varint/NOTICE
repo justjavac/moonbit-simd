@@ -1,0 +1,84 @@
+varint-simd
+Package: varint-simd (crates.io package "varint-simd")
+Version: 0.4.1
+Repository: https://github.com/as-com/varint-simd
+path_in_vcs: .
+Revision: 0952d92bd547da51d189b9b34ee88ff4474db8b6
+Upstream author attribution: Andrew Sun <me@andrewsun.com> (Cargo.toml authors, LICENSE-MIT copyright 2020 Andrew Sun)
+Upstream license expression: MIT OR Apache-2.0
+Chosen upstream license for adapted portions: MIT (full text in LICENSE-MIT)
+Original MoonBit contributions: MIT (see LICENSE)
+
+This MoonBit module adapts upstream varint-simd algorithms and wire-format logic
+from:
+
+- src/lib.rs: `VarIntDecodeError` error taxonomy (`Overflow` and `NotEnoughBytes`,
+  surfaced here as `VarIntError` `Overflow(offset~)` and `Truncated(offset~)` with
+  explicit view-relative byte offsets and an additional `InvalidCount` for bulk
+  negative counts) and the u64 boundary test vectors (powers of two minus one /
+  powers of two around 7-bit group edges up to `u64::MAX`).
+- src/num.rs: `VarIntTarget` u64 constants (`MAX_VARINT_BYTES = 10`,
+  `MAX_LAST_VARINT_BYTE = 1`) and 7-bit little-endian group wire decomposition
+  (`num_to_scalar_stage1` shift-and-mask layout). Canonical octet length formula
+  (`1` for zero, `(bit_length + 6) / 7` otherwise) is verified in tests against
+  both an iterative loop oracle and the upstream formulas; the production
+  `leb128_size_loop` uses a plain `value >> 7` loop because native MSVC C lowering
+  of `UInt64::clz` calls a non-inlined software runtime routine (measured slower).
+- src/encode/mod.rs: `encode` / `encode_to_slice` canonical minimal LEB128 octet
+  layout (7-bit groups with `0x80` continuation on all octets except the last,
+  zero MSB on the final octet, 10th octet `0` or `1` for `u64`). Ported to exact-
+  length `FixedArray[Byte]` buffers with direct inline byte stores and zero-copy
+  `Bytes` return instead of Rust `([u8; 16], u8)` padded tuples and
+  `core::mem::transmute`. An upstream-inspired SWAR `pdep56` butterfly pack was
+  prototyped and benchmarked, and direct byte loops were selected by measurement
+  on native MSVC and Wasm.
+- src/decode/mod.rs: `decode` / `decode_len` continuation-MSB scanning (`msbs`
+  masks and `trailing_zeros` boundary location, represented here by `i8x16_bitmask`
+  16-byte continuation masks, `ctz` on inverted 16-bit masks for `decode_u64`, and
+  `V128` `m == 0` block classification plus `V128` byte-to-`u64` widening for
+  multi-varint runs of 1-octet values in `decode_u64s`) and strict `u64` 10th-octet
+  validation. All upstream pointer reads (`bytes.cast::<u64>().read_unaligned()`
+  that require 16 readable bytes regardless of slice length, and short-slice
+  zero-padded 16-byte copies) are replaced by view-bounded guards
+  (`input.length() - pos >= 16` or `>= 8`) and in-view scalar tails so no load
+  ever crosses `input.length()`. Error precedence matches upstream: input ending
+  before the 10th octet is `NotEnoughBytes` (`Truncated`), while a present 10th
+  octet other than `0x00`/`0x01` is `Overflow`.
+- src/decode/lookup.rs and build.rs: inspected during design. `lookup.rs`
+  (`LOOKUP_DOUBLE_VEC` / `LOOKUP_DOUBLE_STEP1`) maps 10-bit continuation masks to
+  `pshufb` shuffle vectors for adjacent-pair decoding, and `build.rs` gates BMI2
+  `pdep`/`pext` via CPUID manufacturer/family checks. Lookup-table `i8x16.swizzle`
+  pair compaction and serial `ctz` multi-boundary stepping were prototyped in
+  pure MoonBit and benchmarked, then omitted from the final default dispatch:
+  on native MSVC C, `@simd` wrappers and non-SSSE3 byte shuffles lower through
+  scalar C fallbacks, and measured Wasm swizzle-pair loops ran slower than direct
+  inline scalar loops for short-varint mixes. BMI2 `pdep`/`pext` is excluded
+  entirely (no CPUID feature gate in portable MoonBit, and AGENTS.md forbids
+  assuming optional hardware instructions).
+
+Adaptation notes: hardware BMI2 `pdep`/`pext` (`_pdep_u64`, `_pext_u64`), SSSE3/AVX2/
+AVX-512-specific backends, CPUID `native-optimizations` dispatch, `no_std`/
+`rayon`/Rust `std` feature flags, `VarIntTarget` implementations for `u8`/`u16`/
+`u32`, ZigZag and signed LEB128 (`encode_zigzag`, `decode_zigzag`,
+`SignedVarIntTarget`, `encode_signed`/`decode_signed`, `zigzag`/`unzigzag`), raw-
+pointer `*_unsafe` entry points that may read past slice length, and Rust slice-
+return shapes (`([u8; 16], u8)`) are outside this module's public scope. Public
+operations are unsigned `UInt64` LEB128 single encode/decode and bulk sequence
+encode/decode with exact-length owned outputs and structured view-relative error
+offsets. Lookup/mask tables used by the decoder (`mask7_u64`) are derived by
+formula and verified in unit tests, allocated once at module initialization.
+
+Comparison package (development-only benchmarks, not linked into this module):
+`moonbitstack/moonvar` 0.4.0 (`leb128` subpackage, Apache-2.0, Leo Cheng) is used
+in `benchmarks/varint/` for differential comparison and competitor timing only.
+Its sources are not incorporated into `justjavac/varint`. Semantic differences:
+`moonvar` `decode` silently drops bits above bit 63 on a 10th octet in
+`0x02..0x7F` and raises `Exceeded` only when more than 10 continuation octets are
+encountered (loop `used >= limit` check), whereas this module raises `Overflow`
+at the 10th octet's view-relative byte index for any 10th octet outside
+`0x00..0x01` (matching upstream `varint-simd` strict overflow behavior).
+`moonvar` also lacks bulk `Array[UInt64]` encode/decode APIs (its benchmark
+adapters loop `@mv.write` into a `Buffer` and `@mv.decode` per element).
+
+Full license text for the MIT option chosen for upstream-derived portions is in
+`LICENSE-MIT`; project MIT license and attribution footer are in `LICENSE`.

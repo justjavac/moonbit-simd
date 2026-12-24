@@ -286,3 +286,68 @@ mixed insert-remove, forced 16-bucket hash collisions, and string keys at sizes
 identical prepared key sets outside timing; hit/miss lookups run over prepared
 probe sequences inside timing and keep accumulators observable with `bench.keep`.
 See the [hashbrown report](../hashbrown/BENCHMARK.md).
+
+## LZ4 block
+
+The [LZ4 adapters](lz4) compare LZ4 raw block compression and bounded
+decompression with `simd=false` and `simd=true` against `gaato/lz4@0.1.1`
+(`compress_block` with `acceleration=1`, `decompress_block` with
+`max_output=size`, default no dictionary). This is the LZ4 block format, not the
+frame format. The 42-case inventory (14 workloads times 3 labels) measures
+uncompressed-byte throughput (`GiB/s`): `size` is uncompressed input byte length
+for both `c-*` and `d-*`, and `param` is the input view offset for `c-*` or the
+compressed view offset for `d-*`. `d-*` decompresses one shared block stream
+prepared by our scalar compressor outside timing. Set
+`LZ4_BENCHMARK_REVERSE=1` to measure in reverse order. See the
+[LZ4 report](../lz4/BENCHMARK.md).
+
+## BLAKE2b hashing
+
+The [BLAKE2 adapters](blake2) compare BLAKE2b `hash` and streaming
+`Hasher` (`simd=false` and `simd=true`) against
+`moonbitstack/mooncrypt/hash/blake2@0.5.2` (default `Blake2b` kind). The 51-case
+inventory (17 workloads times 3 labels) covers unkeyed lengths 64, 32, and 64
+bytes output, a 32-byte keyed case, view offsets 0 and 1, and streaming chunk
+sizes 128 to 16384. `size` is total input bytes and `param` is view offset for
+`hash-*` or chunk size for `stream-*`. Streaming callbacks construct a fresh
+hasher inside timing, write pre-sliced chunks, and read non-consuming digests.
+Throughput is `GiB/s`; set `BLAKE2_BENCHMARK_REVERSE=1` to reverse order. See
+the [BLAKE2 report](../blake2/BENCHMARK.md).
+
+## SHA-256 hashing
+
+The [SHA-256 adapters](sha256) compare SHA-256 `hash` and streaming `Hasher`
+(`simd=false` and `simd=true`) against `moonbitstack/mooncrypt/hash/sha2@0.5.2`
+(default `Sha256` kind, software MoonBit code — no CPU SHA-NI in either
+library). The 45-case inventory (15 workloads times 3 labels) covers empty and
+64-byte short input, 1 KiB to 1 MiB views at offsets 0 and 1, and streaming
+chunks from 128 to 16384 bytes. `size` is total input bytes and `param` is view
+offset for `hash-*` or chunk size for `stream-*`. Units are `ns` for
+`hash-empty` and `GiB/s` otherwise; set `SHA256_BENCHMARK_REVERSE=1` to reverse
+order. See the [SHA-256 report](../sha256/BENCHMARK.md).
+
+## Adler-32 checksum
+
+The [Adler-32 adapters](adler32) compare one-shot `adler32` and streaming
+`Adler32` (`simd=false` and `simd=true`) against
+`moonbitstack/mooncrypt/sum/adler32@0.5.2`, all starting from `initial = 1`.
+The 36-case inventory (12 workloads times 3 labels) covers 64 B to 1 MiB views
+at offsets 0 and 1 and streaming chunks of 1024, 4096, and 16384 bytes. `size`
+is total input bytes and `param` is view offset for `check-*` or update chunk
+size for `stream-*`. Units are `GiB/s`; set `ADLER32_BENCHMARK_REVERSE=1` to
+reverse order. See the [Adler-32 report](../adler32/BENCHMARK.md).
+
+## Unsigned LEB128 varints
+
+The [varint adapters](varint) compare `encode_u64`, `decode_u64`, `encode_u64s`,
+and `decode_u64s` (`simd=false` and `simd=true`) against
+`moonbitstack/moonvar/leb128@0.4.0` (`encode`, `decode(at=...)`, `write` into a
+fresh `Buffer` plus `to_bytes` for bulk encode, and a loop of `decode` into a
+fresh `Array[UInt64]` for bulk decode). The 72-case inventory (24 workloads
+times 3 labels) is reported in `ns` per call. `size`/`param` mean canonical
+byte length / value seed for `enc-one`, view length / `at` offset for `dec-one`,
+and element count / distribution code (`0` tiny `0..255`, `1` mixed u64, `2`
+u32-range) for `*-seq`. Inputs are canonical encodings; `moonvar`'s bit-dropping
+behavior on overflowing 10th octets is excluded from timed inputs and documented
+in the module README. Set `VARINT_BENCHMARK_REVERSE=1` to reverse order. See the
+[varint report](../varint/BENCHMARK.md).
