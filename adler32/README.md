@@ -390,6 +390,24 @@ It measures 12 shapes × 3 labels = **36 cases per backend**:
   in the same process environment. Throughput is reported as
   `bytes * 1e6 / mean_us / 2^30` GiB/s from core benchmark microseconds.
 
+
+## Performance summary (CI snapshot)
+
+Measured on GitHub Actions across three systems (`linux` x86-64, `macos` ARM64 Apple M1,
+`windows` x86-64) and four backends (`native`, `wasm`, `wasm-gc`, `js`), 36 cases per
+backend (432 measurements) on source commit
+[`c2160bd`](https://github.com/justjavac/moonbit-simd/commit/c2160bd95a413e1f2b3a8b77ed53c73049a985bb)
+from [CI run 51629411894](https://github.com/justjavac/moonbit-simd/actions/runs/51629411894)
+(attempt 1, all three OS records from this one run). Full data is in
+[BENCHMARK.md](BENCHMARK.md) and [BENCHMARK-DATA.json](BENCHMARK-DATA.json).
+Ratios above 1 mean ours/SIMD faster; CV >= 5% (`*`) is present on many sub-microsecond cases.
+
+- **Strong on `native` and `wasm`:** `SIMD speedup` medians on >=1 KiB cases are **~4.4-5.2x** on both backends (4.44x native at 1 KiB, 5.10-5.16x at 64 KiB-1 MiB native, ~4.2-5.2x `wasm`). Best-ours beats `mooncrypt` by **~9.4-10.2x native** and **~11.2-12.5x `wasm`** medians (1 MiB `own-simd` ~55.7-104.9 us, ~9.3-17.6 GiB/s on native vs `mooncrypt` ~615-792 us). Even scalar-only `wasm-gc` beats `mooncrypt` by **~2.2x** (ours uses `unsafe_get` + hoisted `UInt64` accumulators vs `mooncrypt` per-byte checked `BytesView` indexing).
+- **Weak / SIMD not helping:**
+  - **On `js` we are ~1.85-2.4x slower than `mooncrypt`** (`best-ours vs mooncrypt` ~0.41x at 64 B and ~0.51-0.54x on >=1 KiB). Our scalar path accumulates `s1`/`s2` in `UInt64` which lowers to JS `BigInt` heap arithmetic per byte; `mooncrypt` uses `UInt32` (`Number` 32-bit arithmetic). On `wasm-gc` where `UInt64` is native Wasm `i64` the same scalar code beats `mooncrypt` by 2.2x, confirming BigInt cost as the cause.
+  - **64-byte `check-small` SIMD speedup is modest** (**1.59x native / 1.19x `wasm`**): group flush with 5 horizontal sums and modulo reductions over only 4 vectors is only partly amortized (still 2.4-2.5x faster than `mooncrypt` on native/`wasm`).
+  - `wasm-gc` and `js` run scalar fallback for `simd=true` (`SIMD/scalar` ~1.0x).
+
 ## License
 
 Original MoonBit contributions are licensed under the MIT License (see

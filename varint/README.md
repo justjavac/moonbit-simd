@@ -458,6 +458,25 @@ Local verification performed:
   --no-parallelize` dry run exits `0` and emits exactly the **72** expected
   unique `BENCHMARK_RESULTS` case names (verified in forward and reverse order).
 
+
+## Performance summary (CI snapshot)
+
+Measured on GitHub Actions across three systems (`linux` x86-64, `macos` ARM64 Apple M1,
+`windows` x86-64) and four backends (`native`, `wasm`, `wasm-gc`, `js`), 72 cases per
+backend (864 measurements) on source commit
+[`c2160bd`](https://github.com/justjavac/moonbit-simd/commit/c2160bd95a413e1f2b3a8b77ed53c73049a985bb)
+from [CI run 51632018512](https://github.com/justjavac/moonbit-simd/actions/runs/51632018512)
+(attempt 1, all three OS records from this one run). Full data is in
+[BENCHMARK.md](BENCHMARK.md) and [BENCHMARK-DATA.json](BENCHMARK-DATA.json).
+All units are ns per call; ratios above 1 mean ours faster. Single-varint cases have
+high CV noise (`*` marks CV >= 5%; on `js` ~44% of cases have CV >= 5%).
+
+- **Strong:** Bulk decode `dec-seq` beats `moonvar` by **3.8-10.2x native** medians (8.9-10.2x tiny values), **4.1-8.0x `wasm`**, and **1.5-2.6x `wasm-gc`**, because ours decodes `count` values in one inline loop with no per-element raising call or boxed `(UInt64, Int32)` tuple, whereas `moonvar` is called once per element in a loop. Single `enc-one` encode beats `moonvar` by **2.6-3.3x native** and **2.6-4.1x `wasm`** (exact-size single buffer + zero-copy return vs `moonvar` encode).
+- **Weak / SIMD not helping:**
+  - **Bulk decode gains almost nothing from SIMD over our own scalar** (`SIMD/sc` ~0.95-1.04): the vector `m == 0` widening path needs 16 consecutive 1-octet values, but `param=0` values are `0..255` (half are 128-255, two-octet LEB128 starting with `0x80..0xFF`), so `m == 0` occurs in ~1 of 65,536 blocks. Mixed blocks run the same scalar loop as `own-scalar` plus a `V128` bitmask check. The `dec-seq` win over `moonvar` is from bulk API structure, not SIMD. `dec-one` is also near parity (~1.0-1.14x on native, ~1.0x on `js`) due to per-call error-union tuple return overhead.
+  - **`enc-seq` bulk encode on `js` is ~1.15-1.45x slower than `moonvar`** (`0.69-0.87x`): our two-pass exact sizing adds a full extra pass of `UInt64` `>> 7` loops which on `js` are BigInt operations per value, outweighing single-allocation benefits over `Buffer` + `to_bytes()`.
+  - **Mixed `param=1` disables vector pass-1 sizing by alignment:** full-`u64` values sit at indices `i % 4 == 3` while SIMD groups are `[4k, 4k+3]`, so **every group of 4 has a value `>= 2^32` and 0% of groups enter the vector kernel**  -  SIMD/scalar pass-1 gains drop to ~1.08-1.12x on native and fall to **0.75-0.82x (slower)** on `wasm` from wasted group prechecks (overall `enc-seq` still beats `moonvar` on native/`wasm` by ~1.3-2.8x). `encode_u64` uses the same byte loop for both `simd` settings by measurement (`SIMD/sc` ~1.0).
+
 ## License
 
 MIT (`LICENSE`), copyright 2026 justjavac, with required upstream attribution in

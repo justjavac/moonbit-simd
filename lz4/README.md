@@ -364,6 +364,27 @@ named `"{workload}:{implementation}:{size}:{param}"`:
   complete CI snapshots are published in [BENCHMARK.md](BENCHMARK.md) and
   `BENCHMARK-DATA.json`.
 
+
+## Performance summary (CI snapshot)
+
+Measured on GitHub Actions across three systems (`linux` x86-64, `macos` ARM64 Apple M1,
+`windows` x86-64) and four backends (`native`, `wasm`, `wasm-gc`, `js`), 42 cases per
+backend (504 measurements) on source commit
+[`c2160bd`](https://github.com/justjavac/moonbit-simd/commit/c2160bd95a413e1f2b3a8b77ed53c73049a985bb)
+from [CI run 51629175723](https://github.com/justjavac/moonbit-simd/actions/runs/51629175723)
+(attempt 1, all three OS records from this one run). Full tables and all unrounded
+statistics are in [BENCHMARK.md](BENCHMARK.md) and
+[BENCHMARK-DATA.json](BENCHMARK-DATA.json). Ratios below are medians across the
+three systems; ratios above 1 mean ours (or SIMD) is faster. Tables mark CV >= 5%
+with `*` (~32-39% of cases on shared runners), so ~1x differences can be noise.
+
+- **Strong:** RLE decompression `d-zero-64k` SIMD speedup over `own-scalar` is **3.11x native** (x86 3.1-3.7x, macOS ARM64 ~1.0x) and **3.42x `wasm`**, and beats `gaato` by **44.7x native / 37.4x `wasm` / 2.45x `wasm-gc` / 8.07x `js`** medians; long literal `d-random-64k` beats `gaato` by **2.20-3.55x** on native/`wasm` (1.90-2.44x on `wasm-gc`/`js`) with **3.34-3.77x** SIMD speedup on `wasm`/x86 native. Tiny `c-short-32` compress beats `gaato` by **2.3-16.6x** and `d-short-32` decompress by **11-20x**.
+- **Weak / SIMD not helping:**
+  - Short-match text decompress `d-text-64k` trails `gaato` on native (**0.69x**) and `js` (**0.75x**), and `d-offset-1` trails on native (**0.79x**) and `js` (**0.72x**)  -  we write exact lengths without wild-copy slack so short runs execute word/byte tails, while `gaato` uses 16-byte `copy16` wild stripes into slack-padded internal buffers.
+  - Text compress `c-text-64k`/`c-offset-1` SIMD speedup is **0.85-0.90x** (SIMD slightly slower than scalar): hash probing/skip search is scalar and short matches make 16-byte compare-bitmask setup cost more than scalar XOR/`ctz`.
+  - Incompressible `c-random-64k` compress on `wasm-gc` is **0.37x** of `gaato` (~2.7x slower) and our scalar alone trails on native/`wasm` (**0.72x**): pure probe workloads get no match SIMD benefit and `gaato` probes flat materialized storage.
+  - `wasm-gc` and `js` run scalar code for both `simd` settings by design.
+
 ## License
 
 This MoonBit module is licensed under **MIT** (see `LICENSE`). Algorithms and
