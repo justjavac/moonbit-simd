@@ -29,4 +29,9 @@ members = [
   "../sha256",
   "../adler32",
   "../varint",
+  "../snappy",
+  "../poly1305",
+  "../aes",
+  "../sha512",
+  "../sha3",
 ]

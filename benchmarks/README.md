@@ -351,3 +351,73 @@ u32-range) for `*-seq`. Inputs are canonical encodings; `moonvar`'s bit-dropping
 behavior on overflowing 10th octets is excluded from timed inputs and documented
 in the module README. Set `VARINT_BENCHMARK_REVERSE=1` to reverse order. See the
 [varint report](../varint/BENCHMARK.md).
+
+## Snappy raw block
+
+The [Snappy adapters](snappy) compare Snappy raw block compression and bounded
+decompression with `simd=false` and `simd=true` against `gaato/snappy@0.1.1`
+(`compress_raw` and `decompress_raw` with `max_output=size`, raw format without
+framing stream header or CRC32C checksums). The 36-case inventory (12 workloads
+times 3 labels) reports uncompressed-byte throughput (`GiB/s`): `size` is
+uncompressed byte count for both `c-*` and `d-*`, and `param` is the input view
+offset for `c-*` or the compressed view offset for `d-*`. `d-*` labels decode one
+shared compressed stream prepared by our scalar compressor outside timing and
+cross-verified with `gaato` in `verify()`. Set `SNAPPY_BENCHMARK_REVERSE=1` to
+reverse case order. See the [Snappy report](../snappy/BENCHMARK.md).
+
+## Poly1305 MAC
+
+The [Poly1305 adapters](poly1305) compare one-shot `mac(key, input)` and
+streaming `Poly1305` (`simd=false` and `simd=true`) against
+`moonbitstack/mooncrypt/mac/poly1305@0.5.2` with one shared 32-byte key. The
+36-case inventory (12 workloads times 3 labels) uses `ns` per call for
+`mac-empty` and `mac-64` and `GiB/s` otherwise; `size` is total input bytes and
+`param` is view offset for `mac-*` or target chunk byte size for `stream-*` (the
+65-byte target chunk case on 65535 bytes has a final 15-byte chunk).
+`mooncrypt` `finish()` is one-time consuming whereas our `digest()` is
+non-consuming, so `stream-*` callbacks construct a fresh state per timed call for
+all three labels, write all pre-sliced chunks, and finalize exactly once, keeping
+results with `bench.keep`. Expected tags come from an independent Python
+big-integer RFC 8439 oracle offline. Set `POLY1305_BENCHMARK_REVERSE=1` to
+reverse order. See the [Poly1305 report](../poly1305/BENCHMARK.md).
+
+## Bitsliced AES
+
+The [AES adapters](aes) compare `Cipher` block `encrypt_blocks`/`decrypt_blocks`
+and stateless `ctr_xor` (`simd=false` and `simd=true`) against
+`moonbitstack/mooncrypt/cipher/aes@0.5.2` (`Cipher::encrypt_blocks`/
+`decrypt_blocks` on 4-lane CT64 batches) and `cipher/mode` `Ctr`. The 36-case
+inventory (12 workloads times 3 labels) covers AES-128 and AES-256 ECB raw block
+encryption/decryption and AES-CTR at offsets 0 and 1 including a 65537-byte
+partial tail. All `Cipher` objects are prebuilt outside timing so key expansion
+is excluded symmetrically; for CTR, our stateless `ctr_xor(iv, view)` initializes
+a local counter inside each timed call while `mooncrypt` constructs a fresh
+`Ctr::new(mc_cipher, iv)` inside each timed callback before `apply` (since
+`mooncrypt` `Ctr` advances its stored counter). Units are `ns` for
+`ecb128-enc-64` and `GiB/s` otherwise; set `AES_BENCHMARK_REVERSE=1` to reverse
+order. See the [AES report](../aes/BENCHMARK.md).
+
+## SHA-512 hashing
+
+The [SHA-512 adapters](sha512) compare SHA-512 `hash` and streaming `Hasher`
+(`simd=false` and `simd=true`) against `moonbitstack/mooncrypt/hash/sha2@0.5.2`
+with explicit `kind=Sha512` on every call (default is `Sha256`). The 36-case
+inventory (12 workloads times 3 labels) covers empty input, one 128-byte block,
+1 KiB to 1 MiB views at offsets 0 and 1, and streaming chunk sizes 128 to 16384.
+`size` is total input bytes and `param` is view offset for `hash-*` or chunk size
+for `stream-*`. Units are `ns` for `hash-empty` and `hash-128` and `GiB/s`
+otherwise; set `SHA512_BENCHMARK_REVERSE=1` to reverse order. See the
+[SHA-512 report](../sha512/BENCHMARK.md).
+
+## SHA3-256 hashing and batches
+
+The [SHA3 adapters](sha3) compare SHA3-256 `hash`, batch `hash_many`, and
+streaming `Hasher` (`simd=false` and `simd=true`) against bundled core
+`moonbitlang/core/crypto/sha3` (`sum256`, `Sha3::new256`/`update`/`finish` where
+`finish` works on a copy, and a `sum256` loop into a fresh `Array[Bytes]` for
+batches). The 36-case inventory (12 workloads times 3 labels) covers one-shot
+views at offsets 0 and 1, batches of equal-length messages (`size` total bytes,
+`param` message count `N`, message byte length `size / N`), and streaming chunks
+4096 and 16384. Units are `ns` for `hash-empty`, `hash-64`, and `batch-small` and
+`GiB/s` otherwise; set `SHA3_BENCHMARK_REVERSE=1` to reverse order. See the
+[SHA3 report](../sha3/BENCHMARK.md).

@@ -1,0 +1,92 @@
+Snappy
+Package: snappy (Google Snappy)
+Version: 1.2.2
+Repository: https://github.com/google/snappy
+path_in_vcs: .
+Revision: 6af9287fbdb913f0794d0148c6aa43b58e63c8e3
+Upstream license expression: BSD-3-Clause
+Chosen upstream license for adapted portions: BSD-3-Clause (full text in LICENSE-BSD)
+Original MoonBit contributions: MIT (see LICENSE)
+
+This MoonBit module adapts upstream Snappy code and format rules from:
+
+- snappy.cc: MaxCompressedLength (`32 + source_bytes + source_bytes / 6`),
+  TableEntry (Knuth multiplicative hash constant `0x1e35a7bd` and `uint16_t`
+  byte-offset mask indexing), EmitLiteral (short `< 60` length-minus-one tag and
+  `60..=63` 1..4 byte little-endian extended length tags), EmitCopyAtMost64 and
+  EmitCopy (copy-1 tag `01` for length `4..11` and offset `< 2048`, copy-2 tag `10`
+  with little-endian 16-bit offset, 64-byte chunking while `len >= 68` and 60-byte
+  split for `len > 64`), CalculateTableSize (power-of-two entry count clamped to
+  `kMinHashTableSize = 256` and `kMaxHashTableSize = 32768`), CompressFragment
+  (`kInputMarginBytes = 15` margin, `skip = 32` with `skip >> 5` progression,
+  hash bucket lookup/store order, 4-byte match verification, match-length
+  extension and immediate `ip - 1` / `ip` hash chain updates), Compress
+  (`kBlockSize = 65536` fragment loop and `Varint::Encode32` preamble),
+  SnappyDecompressor::ReadUncompressedLength (at most 5 varint bytes with value
+  `<= 2^32 - 1`), SnappyArrayWriter / InternalUncompressAllTags (output
+  capacity checks, non-zero offset `<= produced` validation, exact full-input
+  exhaustion `eof()` and exact length `CheckLength()` semantics), and
+  `SnappyArrayWriter::TryFastAppend` (`len <= 16 && space_left >= 16` bounded
+  slack literal copy idea, adapted to inline 64-bit pair copies strictly inside
+  `out_len` capacity where every byte `< out_len` is overwritten by subsequent
+  real element output before return). Ported in `snappy/compress.mbt`,
+  `snappy/decompress.mbt`, `snappy/decode_simd.mbt`, `snappy/api.mbt`, and
+  `snappy/dispatch_simd.mbt`.
+- snappy.h: `kBlockLog = 16` (`kBlockSize = 65536`), `kMinHashTableBits = 8`,
+  `kMaxHashTableBits = 15`, and `MaxCompressedLength` contract. Ported in
+  `snappy/constants.mbt` and `snappy/api.mbt`.
+- snappy-stubs-internal.h and snappy-stubs-internal.cc: `Varint::kMax32 = 5`,
+  `Varint::Parse32WithLimit` and `Varint::Encode32` 32-bit little-endian base-128
+  varint encoding and bounds (`b < 16` on fifth byte, i.e. value `<= 0xffffffff`).
+  Ported in `snappy/compress.mbt`, `snappy/decompress.mbt`,
+  `snappy/decode_simd.mbt`, `snappy/decode_gc.mbt`, and `snappy/decode_js.mbt`.
+- snappy-internal.h: `FindMatchLength` common-prefix counting idea (word loads
+  plus first-differing-byte position, adapted to bounded scalar `UInt64`/`UInt32`
+  XOR + trailing-zero count and 16-byte `V128` `i8x16_eq`/`i8x16_bitmask` masks)
+  and `IncrementalCopy` overlap-safe match copy idea (forward overlapping byte
+  semantics, adapted to bounded exact-length vector/word strides and
+  period-aligned small-offset copies in private kernels plus overlap-safe
+  `offset >= 8` / `offset >= 16` inline strides in `decode_simd.mbt`). Ported in
+  `snappy/scalar.mbt`, `snappy/simd.mbt`, `snappy/decode_simd.mbt`,
+  `snappy/decode_gc.mbt`, and `snappy/decode_js.mbt`.
+- format_description.txt: normative raw block format (varint uncompressed length
+  up to `2^32 - 1`, tag low 2 bits `00` literal / `01` copy-1 / `10` copy-2 /
+  `11` copy-4, literal `len - 1` in upper 6 bits below 60 or 1..4 little-endian
+  extension bytes for codes 60..63, copy-1 3-bit `len - 4` in bits 2..4 with
+  11-bit offset, copy-2 and copy-4 `len - 1` in bits 2..7 with 2- or 4-byte LE
+  offset, zero offset invalid, `offset > produced` invalid, no LZ4-style end of
+  block literal margin, decompressor must not assume 32 KiB backreference
+  window). Implemented in `snappy/compress.mbt`, `snappy/decompress.mbt`,
+  `snappy/decode_simd.mbt`, `snappy/decode_gc.mbt`, `snappy/decode_js.mbt`, and
+  verified offline with an independent spec reference decoder and encoder.
+
+Adaptation notes: Snappy framing format (`framing_format.txt` chunk stream,
+stream identifier chunk, CRC32C masked checksums, skippable/unskippable chunks),
+level-2 `CompressFragmentDoubleHash`, `Source`/`Sink` streaming abstractions,
+IOVec compression/decompression, C++ `WorkingMemory` arena reuse across API
+calls, x86 SSE4.2 `_mm_crc32_u32` hash specialization (portable Knuth hash is used
+identically on all backends so output is backend-independent), SSSE3 `pshufb`
+pattern-extension byte-shuffle copies, and out-of-buffer wild-copy overruns are
+outside this module's scope. All operations are stateless one-shot raw block
+functions over `BytesView` inputs in pure MoonBit (no C FFI, no byte shuffles in
+hot loops, private `copy_*` kernels write exact `len` bytes, and inline decode
+fast paths never read outside `input` or write outside the `out_len` working
+buffer). `simd=true` uses `V128` operations on `native` and `wasm`; `simd=false`
+and `wasm-gc`/`js` run scalar kernels. Match search and match selection are
+identical for both `simd` settings, so compressed bytes are byte-identical for
+`simd=true` and `simd=false`. See `README.md` and `LICENSE-BSD` for details and
+the full BSD-3-Clause license text.
+
+Test vector data provenance (embedded only in test files `snappy/*_test.mbt` and
+`benchmarks/snappy/*_wbtest.mbt`, never used by library runtime code):
+- Corpus slices from `testdata/` (`alice29.txt`, `html`, `urls.10K`, `geo.protodata`,
+  `paper-100k.pdf`, etc.) and malformed `testdata/baddata1.snappy` through
+  `baddata3.snappy` come from Google snappy `testdata/` under the BSD-3-Clause
+  license in `LICENSE-BSD`. Compressed test vectors for corpus slices were produced
+  by an independent Python reference encoder written for this module's tests.
+- Fourteen `snappy-raw` golden crosscheck streams were extracted from `gaato/snappy`
+  version 0.1.1 (`src/vectors_wbtest.mbt`, Apache-2.0 license,
+  https://github.com/gaato/codecs.mbt), which records crosscheck streams from the
+  Go `golang/snappy` and Rust `snap` reference encoders as format test vectors; the
+  Google `snappy_unittest.cc` `FourByteOffset` test stream bytes come from Google
+  snappy (`LICENSE-BSD`).

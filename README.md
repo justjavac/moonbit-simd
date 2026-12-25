@@ -43,6 +43,11 @@ for installation, APIs, and examples; [moon.work](moon.work) links local sources
 | [justjavac/sha256](sha256/README.md) | SHA-256 hashing and streaming digests | [Results](sha256/BENCHMARK.md) |
 | [justjavac/adler32](adler32/README.md) | Adler-32 checksum and streaming state | [Results](adler32/BENCHMARK.md) |
 | [justjavac/varint](varint/README.md) | Unsigned LEB128 varint scalar and bulk codecs | [Results](varint/BENCHMARK.md) |
+| [justjavac/snappy](snappy/README.md) | Snappy raw block compression and bounded decompression | [Results](snappy/BENCHMARK.md) |
+| [justjavac/poly1305](poly1305/README.md) | Poly1305 one-time MAC with parallel SIMD lanes | [Results](poly1305/BENCHMARK.md) |
+| [justjavac/aes](aes/README.md) | Bitsliced AES-128/192/256 and AES-CTR without AES-NI | [Results](aes/BENCHMARK.md) |
+| [justjavac/sha512](sha512/README.md) | SHA-512 hashing and streaming digests | [Results](sha512/BENCHMARK.md) |
+| [justjavac/sha3](sha3/README.md) | SHA3-256 and parallel batch Keccak hashing | [Results](sha3/BENCHMARK.md) |
 
 ## Portability
 

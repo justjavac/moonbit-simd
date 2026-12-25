@@ -1,0 +1,29 @@
+// Generated file, DON'T EDIT IT
+package "justjavac/poly1305"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn mac(BytesView, BytesView, simd? : Bool) -> Bytes raise Poly1305Error
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror Poly1305Error {
+  InvalidKeyLength(length~ : Int32)
+}
+pub fn Poly1305Error::to_string(Self) -> String
+pub impl Show for Poly1305Error
+
+// Types and methods
+type Poly1305
+pub fn Poly1305::copy(Self) -> Self
+pub fn Poly1305::digest(Self) -> Bytes
+pub fn Poly1305::new(BytesView, simd? : Bool) -> Self raise Poly1305Error
+pub fn Poly1305::reset(Self) -> Unit
+pub fn Poly1305::write(Self, BytesView) -> Unit
+
+// Type aliases
+
+// Traits

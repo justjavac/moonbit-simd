@@ -1,0 +1,32 @@
+// Generated file, DON'T EDIT IT
+package "justjavac/aes"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror AesError {
+  InvalidKeyLength(length~ : Int32)
+  InvalidBlockLength(length~ : Int32)
+  InvalidIvLength(length~ : Int32)
+}
+pub fn AesError::to_string(Self) -> String
+pub impl Show for AesError
+
+// Types and methods
+type Cipher
+pub fn Cipher::copy(Self) -> Self
+pub fn Cipher::ctr_xor(Self, BytesView, BytesView) -> Bytes raise AesError
+pub fn Cipher::decrypt_block(Self, BytesView) -> Bytes raise AesError
+pub fn Cipher::decrypt_blocks(Self, BytesView) -> Bytes raise AesError
+pub fn Cipher::encrypt_block(Self, BytesView) -> Bytes raise AesError
+pub fn Cipher::encrypt_blocks(Self, BytesView) -> Bytes raise AesError
+pub fn Cipher::new(BytesView, simd? : Bool) -> Self raise AesError
+
+// Type aliases
+
+// Traits

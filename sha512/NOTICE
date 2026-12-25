@@ -1,0 +1,63 @@
+SHA-512 (RustCrypto sha2)
+Package: sha2 (crates.io package "sha2", sha2 in the repository)
+Version: 0.11.3
+Repository: https://github.com/RustCrypto/hashes
+path_in_vcs: sha2
+Revision: 7e226b747492b69c28aeab39036ac2e0478aebe3
+Upstream license expression: MIT OR Apache-2.0
+Chosen upstream license for adapted portions: MIT (full text in LICENSE-MIT)
+Original MoonBit contributions: MIT (see LICENSE)
+
+This MoonBit module adapts upstream RustCrypto sha2 SHA-512 code and algorithms
+from:
+
+- sha2/src/consts.rs: SHA-512 initial hash values (`H512_512`) and the 80 round
+  constants (`SHA512_RK`, FIPS 180-4 sections 5.3.5 and 4.2.3). Ported in
+  `sha512/constants.mbt` and inlined as vector pair / scalar constants in
+  `sha512/simd.mbt` and `sha512/scalar.mbt` (independently cross-checked by exact
+  integer square-root/cube-root fractional-part derivations).
+- sha2/src/sha512/soft.rs and sha2/src/sha512/soft/unroll.rs (`soft/compact.rs`
+  recurrence cross-checked): small sigma (`sig0`: rotr 1 ^ rotr 8 ^ shr 7;
+  `sig1`: rotr 19 ^ rotr 61 ^ shr 6) and big sigma (`sum0`: rotr 28 ^ rotr 34 ^
+  rotr 39; `sum1`: rotr 14 ^ rotr 18 ^ rotr 41) functions, `ch` and `maj` boolean
+  functions, 80-word message schedule recurrence, 80 compression rounds with
+  wrapping `u64` arithmetic, and feed-forward state addition. Ported and
+  straight-line unrolled with local `UInt64` `a..h` variables in
+  `sha512/scalar.mbt`.
+- sha2/src/sha512/wasm32_simd128.rs: portable SIMD128 SHA-512 compression layout
+  and schedule pipeline (`compress`, `load_data`, `rounds_0_63`, `rounds_64_79`,
+  `sha512_update_x`, `sha_round` wk convention where `ms` holds `W + K` pre-added
+  pairs, and `accumulate_state`): 8 `i64x2` raw schedule window vectors `x` and 8
+  `ms` slots holding `W + K` pre-added `u64` pairs (`ms[i] = x[i] + rk(2*i)` where
+  `rk(j) = (K[j], K[j+1])`), 4 outer x 8 inner (`j` in `0..<8`) schedule updates
+  with `k64_idx` from 16 stepping by 2 producing `ms` pairs 8..39, and final 16
+  rounds over `ms[0..8]` without further schedule updates. Ported in
+  `sha512/simd.mbt` using portable `V128` `i64x2` shifts, XORs, and additions and
+  straight-line scalar `UInt64` rounds over `i64x2_extract_lane` with literal
+  lane indices `0` and `1`. Upstream `sha512_update_x` XOR combinations of
+  disjoint shifted bit fields (equivalent to `rotr` rotations and logical
+  shifts) are kept verbatim in SSA per-step temporaries.
+
+Adaptation notes: upstream `sha_round` uses `c ^ (a & (b ^ c))` for choice and a
+rotate-after-update state array; this port uses the boolean-equivalent
+`soft.rs` `ch`/`maj` functions and explicit `a..h` local assignments (verified
+identical). On `native` (SSE2 baseline without SSSE3), `bswap64_v` uses a
+three-stage `i16x8`/`i32x4`/`i64x2` shift/OR butterfly without masks or byte
+shuffles, and cross-vector schedule lane permutations load from a single
+640-byte `FixedArray[Byte]` window buffer (`wbuf`, allocated once per
+`compress_simd_blocks` call outside the block loop) via `v128_store`/`v128_load`
+at literal multiples of 8, avoiding `i8x16_shuffle`/`i8x16_swizzle` scalar
+fallbacks. On `wasm` (linear-memory WebAssembly with SIMD128), byte swapping and
+all cross-lane schedule permutations use single-instruction `@simd.i8x16_shuffle`
+in SSA `V128` values and `store_wg` is a no-op (`wbuf`, allocated once per call
+outside the block loop, is never read or written on `wasm`). All 80 rounds are unrolled with
+local `UInt64` variables and constant lane indices. FIPS 180-4 padding uses 128-byte
+blocks, `0x80` separator, 112-byte threshold, and 128-bit big-endian bit length
+(`n_bytes_hi`/`n_bytes_lo` byte counters with `UInt64` wrap carry). SHA-384,
+SHA-512/224, SHA-512/256, SHA-512/t, hardware SHA-NI (`x86_sha.rs`), AArch64 SHA2,
+LoongArch, and RISC-V `zknh` backends, `cpufeatures` runtime CPU dispatch, Rust
+`digest` trait adapters, OID/zeroize features, and the low-level `hazmat`
+`compress512` API are outside this module's scope. Upstream mutable state cloning
+patterns are adapted to MoonBit `Hasher` with non-consuming `digest()`, explicit
+`reset()`, and independent deep `copy()`. See `README.md` for details and
+`LICENSE-MIT` for the upstream MIT license text.

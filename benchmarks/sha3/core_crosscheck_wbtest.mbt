@@ -1,0 +1,186 @@
+///|
+/// Generates `n` LCG bytes with `seed` for cross-check inputs.
+fn cc_lcg_bytes(n : Int32, seed : UInt64) -> Bytes {
+  let arr = FixedArray::make(n, b'\x00')
+  let mut st = seed & 0xFFFFFFFFUL
+  for i in 0..<n {
+    st = (st * 1664525UL + 1013904223UL) & 0xFFFFFFFFUL
+    arr[i] = (st >> 24).to_byte()
+  }
+  arr.unsafe_reinterpret_as_bytes()
+}
+
+///|
+/// Hex character value for Python vector decoding.
+fn cc_hex_val(ch : Char) -> Int32 {
+  match ch {
+    '0'..<='9' => ch.to_int() - '0'.to_int()
+    'a'..<='f' => ch.to_int() - 'a'.to_int() + 10
+    _ => abort("bad hex")
+  }
+}
+
+///|
+/// Decodes hex string to `Bytes`.
+fn cc_hex_bytes(s : String) -> Bytes {
+  let out : Array[Byte] = []
+  let mut hi = 0
+  let mut have_hi = false
+  for ch in s {
+    let v = cc_hex_val(ch)
+    if have_hi {
+      out.push(((hi << 4) | v).to_byte())
+      have_hi = false
+    } else {
+      hi = v
+      have_hi = true
+    }
+  }
+  Bytes::from_array(out)
+}
+
+///|
+/// Python `hashlib.sha3_256` `(msg_hex, digest_hex)` ground-truth anchors.
+fn cc_python_vectors() -> Array[(String, String)] {
+  [
+    ("", "a7ffc6f8bf1ed76651c14756a061d662f580ff4de43b49fa82d80a4b80f8434a"),
+    (
+      "616263", "3a985da74fe225b2045c172d6bd390bd855f086e3e9d525b46bfe24511431532",
+    ),
+    (
+      "68656c6c6f20736861332d32353620636f72652063726f7373636865636b", "45950a43b26789f24f96333b4867da0f1c4fa67316ed6730211f4d1320476ec7",
+    ),
+    ("00", "5d53469f20fef4f8eab52b88044ede69c77a6a68a60728609fc4a65ff531e7d0"),
+    ("ff", "444b89ecce395aec5dc98f19defd3a23bca0822fc72226f58ca46a17eeeca442"),
+    (
+      "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80818283848586",
+      "fded8fd9d6551c601eeb3b7c6bc5e5cfd8aad1d015b7e9aaa9c9b9475231d5e2",
+    ),
+    (
+      "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f8081828384858687",
+      "cf3ccff92480a29160c2d38317c430e14749bfee1788106957dfe73f8c4930e5",
+    ),
+    (
+      "030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bb",
+      "01d47e8d6dce6e3dcbf1baa6f845b6ace4ef74bd17da8176ecc49bc35dbe5d21",
+    ),
+    (
+      "010e1b2835424f5c697683909daab7c4d1deebf805121f2c394653606d7a8794a1aebbc8d5e2effc091623303d4a5764717e8b98a5b2bfccd9e6f3000d1a2734414e5b6875828f9ca9b6c3d0ddeaf704111e2b3845525f6c798693a0adbac7d4e1eefb0815222f3c495663707d8a97a4b1becbd8e5f2ff0c192633404d5a6774818e9ba8b5c2cfdce9f603101d2a3744515e6b7885929facb9c6d3e0edfa0714212e3b4855626f7c8996a3b0bdcad7e4f1fe0b1825323f4c596673808d9aa7b4c1cedbe8f5020f1c293643505d6a7784919eabb8c5d2dfecf90613202d3a4754616e7b8895a2afbcc9d6e3f0fd0a1724313e4b5865727f8c99a6b3c0cddae7f4010e1b2835424f5c697683909daab7c4",
+      "eeb2e57972dfc64ea08941035b5de1cd77b9b6c1b46fe4997c9c9bf23b913d4c",
+    ),
+    (
+      "133251708faecdec0b2a496887a6c5e4032241607f9ebddcfb1a39587796b5d4f31231506f8eadcceb0a29486786a5c4e30221405f7e9dbcdbfa1938577695b4d3f211304f6e8daccbea0928476685a4c3e201203f5e7d9cbbdaf91837567594b3d2f1102f4e6d8cabcae90827466584a3c2e1001f3e5d7c9bbad9f81736557493b2d1f00f2e4d6c8baac9e80726456483a2c1e0ff1e3d5c7b9ab9d8f71635547392b1d0ef0e2d4c6b8aa9c8e70625446382a1c0dffe1d3c5b7a99b8d7f61534537291b0cfee0d2c4b6a89a8c7e60524436281a0bfdefd1c3b5a7998b7d6f51433527190afceed0c2b4a6988a7c6e504234261809fbeddfc1b3a597897b6d5f4133251708faecdec0b2a496887a6c5e4032241607f9ebddcfb1a39587796b5d4f31231506f8eadcceb0a29486786a5c4e30221405f7e9dbcdbfa1938577695b4d3f211304f6e8daccbea0928476685a4c3e201203f5e7d9cbbdaf91837567594b3d2f1102f4e6d8cabcae90827466584a3c2e1001f3e5d7c9bbad9f81736557493b2d1f00f2e4d6c8baac9e80726456483a2c1e0ff1e3d5c7b9ab9d8f71635547392b1d0ef0e2d4c6b8aa9c8e70625446382a1c0dffe1d3c5b7a99b8d7f61534537291b0cfee0d2c4b6a89a8c7e60524436281a0bfdefd1c3b5a7998b7d6f51433527190afceed0c2b4a6988a7c6e504234261809fbeddfc1b3a597897b6d5f4133251708faecdec0b2a496887a6c5e4032241607f9ebddcfb1a39587796b5d4f31231506f8eadcceb0a29486786a5c4e30221405f7e9dbcdbfa1938577695b4d3f211304f6e8daccbea0928476685a4c3e201203f5e7d9c",
+      "f6358206567ced95b7e8f508cd70b5d299d4826bb7df7d6866cdf5b47221cba7",
+    ),
+    (
+      "05162738495a6b7c8d9eafc0d1e2f30415263748596a7b8c9daebfd0e1f2031425364758697a8b9cadbecfe0f102132435465768798a9bacbdcedff00112233445566778899aabbccddeef00112233445566778899aabbccddeeff102132435465768798a9bacbdcedfe0f2031425364758697a8b9cadbecfd0e1f30415263748596a7b8c9daebfc0d1e2f405162738495a6b7c8d9eafb0c1d2e3f5061728394a5b6c7d8e9fa0b1c2d3e4f60718293a4b5c6d7e8f90a1b2c3d4e5f708192a3b4c5d6e7f8091a2b3c4d5e6f8091a2b3c4d5e6f708192a3b4c5d6e7f90a1b2c3d4e5f60718293a4b5c6d7e8fa0b1c2d3e4f5061728394a5b6c7d8e9fb0c1d2e3f405162738495a6b7c8d9eafc0d1e2f30415263748596a7b8c9daebfd0e1f2031425364758697a8b9cadbecfe0f102132435465768798a9bacbdcedff00112233445566778899aabbccddeef00112233445566778899aabbccddeeff102132435465768798a9bacbdcedfe0f2031425364758697a8b9cadbecfd0e1f30415263748596a7b8c9daebfc0d1e2f405162738495a6b7c8d9eafb0c1d2e3f5061728394a5b6c7d8e9fa0b1c2d3e4f60718293a4b5c6d7e8f90a1b2c3d4e5f708192a3b4c5d6e7f8091a2b3c4d5e6f8091a2b3c4d5e6f708192a3b4c5d6e7f90a1b2c3d4e5f60718293a4b5c6d7e8fa0b1c2d3e4f5061728394a5b6c7d8e9fb0c1d2e3f405162738495a6b7c8d9eafc0d1e2f30415263748596a7b8c9daebfd0e1f2031425364758697a8b9cadbecfe0f102132435465768798a9bacbdcedff00112233445566778899aabbccddeef00112233445566778899aabbccddeeff102132435465768798a9bacbdcedfe0f2031425364758697a8b9cadbecfd0e1f30415263748596a7b8c9daebfc0d1e2f405162738495a6b7c8d9eafb0c1d2e3f5061728394a5b6c7d8e9fa0b1c2d3e4f60718293a4b5c6d7e8f90a1b2c3d4e5f708192a3b4c5d6e7f8091a2b3c4d5e6f8091a2b3c4d5e6f708192a3b4c5d6e7f90a1b2c3d4e5f60718293a4b5c6d7e8fa0b1c2d3e4f5061728394a5b6c7d8e9fb0c1d2e3f405162738495a6b7c8d9eafc0d1e2f30415263748596a7b8c9daebfd0e1f2031425364758697a8b9cadbecfe0f102132435465768798a9bacbdcedff00112233445566778899aabbccddeef00112233445566778899aabbccddeeff102132435465768798a9bacbdcedfe0f2031425364758697a8b9cadbecfd0e1f30415263748596a7b8c9daebfc0d1e2f405162738495a6b7c8d9eafb0c1d2e3f5061728394a5b6c7d8e9fa0b1c2d3e4f60718293a4b5c6d7e8f90a1b2c3d4e5f708192a3b4c5d6e7f8091a2b3c4d5e6f8091a2b3c4d5e6f708192a3b4c5d6e7f90a1b2c3d4e5f60718293a4b5c6d7e8fa0b1c2d3e4f5061728394a5b6c7d8e9fb0c1d2e3f4",
+      "acf37f7d6b7234718a6da523a01083ae5589f5468615f58fb30fa6a8e6d89511",
+    ),
+    (
+      "0b2845627f9cb9d6f3102d4a6784a1bedbf815324f6c89a6c3e0fd1a3754718eabc8e5021f3c597693b0cdea0724415e7b98b5d2ef0c294663809dbad7f4112e4b6885a2bfdcf91633506d8aa7c4e1fe1b3855728facc9e603203d5a7794b1ceeb0825425f7c99b6d3f00d2a4764819ebbd8f5122f4c6986a3c0ddfa1734516e8ba8c5e2ff1c39567390adcae704213e5b7895b2cfec092643607d9ab7d4f10e2b4865829fbcd9f613304d6a87a4c1defb1835526f8ca9c6e3001d3a577491aecbe805223f5c7996b3d0ed0a2744617e9bb8d5f20f2c496683a0bddaf714314e6b88a5c2dffc193653708daac7e4011e3b587592afcce90623405d7a97b4d1ee0b2845627f9cb9d6f3102d4a6784a1bedbf815324f6c89a6c3e0fd1a3754718eabc8e5021f3c597693b0cdea0724415e7b98b5d2ef0c294663809dbad7f4112e4b6885a2bfdcf91633506d8aa7c4e1fe1b3855728facc9e603203d5a7794b1ceeb0825425f7c99b6d3f00d2a4764819ebbd8f5122f4c6986a3c0ddfa1734516e8ba8c5e2ff1c39567390adcae704213e5b7895b2cfec092643607d9ab7d4f10e2b4865829fbcd9f613304d6a87a4c1defb1835526f8ca9c6e3001d3a577491aecbe805223f5c7996b3d0ed0a2744617e9bb8d5f20f2c496683a0bddaf714314e6b88a5c2dffc193653708daac7e4011e3b587592afcce90623405d7a97b4d1ee0b2845627f9cb9d6f3102d4a6784a1bedbf815324f6c89a6c3e0fd1a3754718eabc8e5021f3c597693b0cdea0724415e7b98b5d2ef0c294663809dbad7f4112e4b6885a2bfdcf91633506d8aa7c4e1fe1b3855728facc9e603203d5a7794b1ceeb0825425f7c99b6d3f00d2a4764819ebbd8f5122f4c6986a3c0ddfa1734516e8ba8c5e2ff1c39567390adcae704213e5b7895b2cfec092643607d9ab7d4f10e2b4865829fbcd9f613304d6a87a4c1defb1835526f8ca9c6e3001d3a577491aecbe805223f5c7996b3d0ed0a2744617e9bb8d5f20f2c496683a0bddaf714314e6b88a5c2dffc193653708daac7e4011e3b587592afcce90623405d7a97b4d1ee0b2845627f9cb9d6f3102d4a6784a1bedbf815324f6c89a6c3e0fd1a3754718eabc8e5021f3c597693b0cdea0724415e7b98b5d2ef0c294663809dbad7f4112e4b6885a2bfdcf91633506d8aa7c4e1fe1b3855728facc9e603203d5a7794b1ceeb0825425f7c99b6d3f00d2a4764819ebbd8f5122f4c6986a3c0ddfa1734516e8ba8c5e2ff1c39567390adcae704213e5b7895b2cfec092643607d9ab7d4f10e2b4865829fbcd9f613304d6a87a4c1defb1835526f8ca9c6e3001d3a577491aecbe805223f5c7996b3d0ed0a2744617e9bb8d5f20f2c496683a0bddaf714314e6b88a5c2dffc193653708daac7e4011e3b587592afcce90623405d7a97b4d1ee0b2845627f9cb9d6f3102d4a6784a1bedbf815324f6c89a6c3e0fd1a3754718eabc8e5021f3c597693b0cdea0724415e7b98b5d2ef0c294663809dbad7f4112e4b6885a2bfdcf91633506d8aa7c4e1fe1b3855728facc9e603203d5a7794b1ceeb0825425f7c99b6d3f00d2a4764819ebbd8f5122f4c6986a3c0ddfa1734516e8ba8c5e2ff1c39567390adcae704213e5b7895b2cfec092643607d9ab7d4f10e2b4865829fbcd9f613304d6a87a4c1defb1835526f8ca9c6e3001d3a577491aecbe805223f5c7996b3d0ed0a2744617e9bb8d5f20f2c496683a0bddaf714314e6b88a5c2dffc193653708daac7e4011e3b587592afcce90623405d7a97b4d1ee0b2845627f9cb9d6f3102d4a6784a1bedbf815324f6c89a6c3e0fd1a3754718eabc8e5021f3c597693b0cdea0724415e7b98b5d2ef0c294663809dbad7f4112e4b6885a2bfdcf91633506d8aa7c4e1fe1b3855728facc9e603203d5a7794b1ceeb0825425f7c99b6d3f00d2a4764819ebbd8f5122f4c6986a3c0ddfa1734516e8ba8c5e2ff1c39567390adcae704213e5b7895b2cfec092643607d9ab7d4f10e2b4865829fbcd9f613304d6a87a4c1defb1835526f8ca9c6e3001d3a577491aecbe805223f5c7996b3d0ed0a2744617e9bb8d5f20f2c496683a0bddaf714314e6b88a5c2dffc193653708daac7e4011e3b587592afcce90623405d7a97b4d1ee0b2845627f9cb9d6f3102d4a6784a1bedbf815324f6c89a6c3e0fd1a3754718eabc8e5021f3c597693b0cdea0724415e7b98b5d2ef0c294663809dbad7f4112e4b6885a2bfdcf91633506d8aa7c4e1fe1b3855728facc9e603203d5a7794b1ceeb0825425f7c99b6d3f00d2a4764819ebbd8f5122f4c6986a3c0ddfa1734516e8ba8c5e2ff1c39567390adcae704213e5b7895b2cfec092643607d9ab7d4f10e2b4865829fbcd9f613304d6a87a4c1defb1835526f8ca9c6e3001d3a577491aecbe805223f5c7996b3d0ed0a2744617e9bb8d5f20f2c496683a0bddaf714314e6b88a5c2dffc193653708daac7e4011e3b587592afcce90623405d7a97b4d1ee0b2845627f9cb9d6f3102d4a6784a1bedbf815324f6c89a6c3e0fd1a3754718eabc8e5021f3c597693b0cdea0724415e7b98b5d2ef0c294663809dbad7f4112e4b6885a2bfdcf91633506d8aa7c4e1fe1b3855728facc9e603203d5a7794b1ceeb0825425f7c99b6d3f00d2a4764819ebbd8f5122f4c6986a3c0ddfa1734516e8ba8c5e2ff1c39567390adcae704213e5b7895b2cfec092643607d9ab7d4f10e2b4865829fbcd9f613304d6a87a4c1defb1835526f8ca9c6e3001d3a577491aecbe805223f5c7996b3d0ed0a2744617e9bb8d5f20f2c496683a0bddaf714314e6b88a5c2dffc193653708daac7e4011e3b587592afcce90623405d7a97b4d1ee",
+      "d04736c64fb20630a1bdce98d380b0fe77b0a531649cecc4be8dd9b698b379c9",
+    ),
+  ]
+}
+
+///|
+test "core sha3 baseline is anchored to Python hashlib and finish is non-consuming" {
+  assert_eq(cc_python_vectors().length(), 12)
+  for (mh, eh) in cc_python_vectors() {
+    let msg = cc_hex_bytes(mh)
+    let want = cc_hex_bytes(eh)
+    assert_eq(@core_sha3.sum256(msg), want)
+    assert_eq(@sha3.hash(msg, simd=false), want)
+    assert_eq(@sha3.hash(msg, simd=true), want)
+    let h = @core_sha3.Sha3::new256()
+    let mid = msg.length() / 2
+    h.update(msg[:mid])
+    let part = h.finish()
+    assert_eq(part, h.finish())
+    assert_eq(part, @core_sha3.sum256(msg[:mid]))
+    h.update(msg[mid:])
+    assert_eq(h.finish(), want)
+    assert_eq(h.finish(), h.finish())
+  }
+}
+
+///|
+test "core cross-check on ~250 random one-shot and streaming cases" {
+  let backing = cc_lcg_bytes(80000, 0x424242UL)
+  let mut rng : UInt64 = 0x13572468UL
+  let specials = [0, 1, 2, 134, 135, 136, 137, 271, 272, 273]
+  for t in 0..<250 {
+    rng = rng * 6364136223846793005UL + 1442695040888963407UL
+    let n = if t < specials.length() {
+      specials[t]
+    } else {
+      (rng % 2001UL).to_int()
+    }
+    rng = rng * 6364136223846793005UL + 1442695040888963407UL
+    let off = (rng % 16UL).to_int()
+    let view = backing[off:off + n]
+    let core_one = @core_sha3.sum256(view)
+    assert_eq(@sha3.hash(view, simd=false), core_one)
+    assert_eq(@sha3.hash(view, simd=true), core_one)
+
+    for simd in [false, true] {
+      let h = @sha3.Hasher::new(simd~)
+      let ch = @core_sha3.Sha3::new256()
+      let mut pos = 0
+      while pos < n {
+        rng = rng * 6364136223846793005UL + 1442695040888963407UL
+        let want = (rng % 200UL).to_int() + 1
+        let left = n - pos
+        let take = if want < left { want } else { left }
+        h.write(view[pos:pos + take])
+        ch.update(view[pos:pos + take])
+        if (pos & 3) == 0 {
+          assert_eq(h.digest(), ch.finish())
+          assert_eq(ch.finish(), ch.finish())
+        }
+        pos += take
+      }
+      assert_eq(h.digest(), core_one)
+      assert_eq(ch.finish(), core_one)
+    }
+  }
+}
+
+///|
+test "core cross-check on random heterogeneous hash_many batches" {
+  let backing = cc_lcg_bytes(100000, 0xABCDEFUL)
+  let mut rng : UInt64 = 0x98765432UL
+  let mut batches_run = 0
+  for _b in 0..<260 {
+    rng = rng * 6364136223846793005UL + 1442695040888963407UL
+    let cnt = (rng % 71UL).to_int()
+    let views : Array[BytesView] = []
+    for _j in 0..<cnt {
+      rng = rng * 6364136223846793005UL + 1442695040888963407UL
+      let ln = (rng % 601UL).to_int()
+      rng = rng * 6364136223846793005UL + 1442695040888963407UL
+      let off = (rng % 16UL).to_int()
+      views.push(backing[off:off + ln])
+    }
+    let ours_s = @sha3.hash_many(views, simd=false)
+    let ours_v = @sha3.hash_many(views, simd=true)
+    assert_eq(ours_s.length(), cnt)
+    assert_eq(ours_v.length(), cnt)
+    for j in 0..<cnt {
+      let want = @core_sha3.sum256(views[j])
+      assert_eq(ours_s[j], want)
+      assert_eq(ours_v[j], want)
+      if j % 5 == 0 {
+        let sh = @core_sha3.Sha3::new256()
+        let v = views[j]
+        let half = v.length() / 2
+        sh.update(v[:half])
+        sh.update(v[half:])
+        assert_eq(sh.finish(), want)
+        assert_eq(sh.finish(), sh.finish())
+      }
+    }
+    batches_run += cnt
+  }
+  assert_true(batches_run > 5000)
+}

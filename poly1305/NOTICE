@@ -1,0 +1,54 @@
+Poly1305
+Package: poly1305 (crates.io package "poly1305", poly1305 directory in the repository)
+Version: 0.9.1
+Repository: https://github.com/RustCrypto/universal-hashes
+path_in_vcs: poly1305
+Revision: eeae3f3ca8ec0000ff1d8c463357d6f1ed134f85
+Upstream license expression: MIT OR Apache-2.0
+Chosen upstream license for adapted portions: MIT (full text in LICENSE-MIT)
+Original MoonBit contributions: MIT (see LICENSE)
+
+This MoonBit module adapts upstream Poly1305 code and algorithms from:
+
+- poly1305/src/lib.rs and poly1305/src/backend.rs: key size (32 bytes), block
+  size (16 bytes), tag size (16 bytes), one-time authenticator model, and scalar
+  backend selection structure. Adapted in `poly1305/api.mbt` and
+  `poly1305/dispatch.mbt`.
+- poly1305/src/backend/soft/soft32.rs (itself originating from rust-crypto and
+  Andrew Moon's poly1305-donna): five 26-bit limb representation in `UInt64`
+  arithmetic, `r` clamp masks (`0x3ffffff`, `0x3ffff03`, `0x3ffc0ff`, `0x3f03fff`,
+  `0x00fffff`), `hibit = 1 << 24` for full blocks vs `0` for the `0x01`-terminated
+  partial block, `s1..s4 = 5*r1..5*r4` schoolbook products, partial reduction mod
+  `2^130 - 5` (`2^130 = 5` fold), branchless `h + 5 - 2^130` conditional selection,
+  and 32-bit pad addition modulo `2^128`. Ported in `poly1305/scalar.mbt` (with
+  exact 64-bit limb-to-tag assembly and branchless `p` subtraction).
+- poly1305/src/backend/simd.rs (Goll and Gueron four-lane polynomial evaluation,
+  lineage documented in the file header): four-lane Horner state machine where a
+  4-block group initializes `p` to the loaded blocks and later groups compute
+  `p = reduce(R^4 * p) + blocks` (`mul_add`), 8-block parallel steps
+  `p = reduce(R^8 * p + R^4 * first) + second` (`mul_add_two` merging two products
+  into one reduction), lane weights `(R^4, R^3, R^2, R)` in `merge` for lanes
+  `(0, 1, 2, 3)` (oldest block in lane 0, newest in lane 3), and scalar tail
+  handling of cached full blocks and partial final block. Adapted to our
+  explicit `< 64` byte pending-buffer state with non-consuming finalization in
+  `poly1305/dispatch.mbt`, `poly1305/api.mbt`, and `poly1305/simd.mbt`.
+- poly1305/src/backend/neon/helpers.rs and poly1305/src/backend/avx2/helpers.rs:
+  five 26-bit limbs per 130-bit element with precomputed `5 * r_j` wrap-around
+  multipliers, lazy reduction bounds (reduced limbs below `2^26 + 2^11`), the
+  interleaved `reduce_pair` carry chain (`2^130 = 5` fold into limb 0), 4-lane
+  limb-major `i32x4` layout with 32x32 -> 64 unsigned widening multiplies
+  (`extmul_low`/`extmul_high` mapped to portable `@simd` `V128` operations instead
+  of AVX2 `__m256i` or NEON `uint32x4_t`), and branchless canonical reduction.
+  Mapped to SSE2 baseline intrinsics on `native` (no AVX2/BMI2/SSSE3 requirement
+  and no `i8x16_shuffle`/`i8x16_swizzle` on native) and Wasm SIMD128 instructions
+  on `wasm`. Ported in `poly1305/simd.mbt`.
+
+Adaptation notes: runtime CPU feature detection (`autodetect.rs`), AVX2/AVX-512,
+ARM NEON intrinsics, `universal_hash` block-closure APIs, `compute_unpadded` and
+ChaCha20-Poly1305 AEAD construction, Rayon parallelism, zeroize-on-drop (which
+RustCrypto also gates behind an optional feature), and Rust `u128` 3-limb
+`soft64`/`hazmat` arithmetic (this MoonBit toolchain has no built-in `UInt128`)
+are outside this module's scope. Public keys and messages are borrowed read-only
+and never retained; tags are returned as ordinary MoonBit `Bytes` compared with
+ordinary `Bytes` equality unless callers use a constant-time comparator. See
+`README.md` for details and `LICENSE-MIT` for the verbatim upstream MIT license.

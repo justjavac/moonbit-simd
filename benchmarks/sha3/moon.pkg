@@ -1,0 +1,8 @@
+import {
+  "justjavac/sha3",
+  "moonbitlang/core/crypto/sha3" @core_sha3,
+  "moonbitlang/core/bench",
+  "moonbitlang/core/env",
+} for "wbtest"
+
+supported_targets = "native + wasm + wasm-gc + js"

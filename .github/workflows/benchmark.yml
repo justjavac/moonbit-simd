@@ -37,6 +37,11 @@ on:
           - sha256
           - adler32
           - varint
+          - snappy
+          - poly1305
+          - aes
+          - sha512
+          - sha3
       libraries:
         description: Optional comma-separated library names to measure (overrides scope)
         type: string

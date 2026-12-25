@@ -1,0 +1,88 @@
+SHA3-256 and Keccak-f[1600]×2 (eXtended Keccak Code Package, XKCP)
+Package: XKCP (https://github.com/XKCP/XKCP)
+Revision: 79847d2922fff4470ca640dfa9de4fd9ea8be43a
+Upstream license: CC0 1.0 public domain dedication (full legal code in LICENSE-CC0)
+Chosen upstream license for adapted portions: CC0 1.0 (public domain dedication)
+Original MoonBit contributions: MIT (see LICENSE)
+
+Only upstream repository-relative source and test-vector paths are listed below;
+local scratch/build directories are not packaged and no upstream build files or
+CI files were used.
+
+Upstream CC0 dedication and attribution headers (reproduced verbatim from the
+adapted files):
+
+From lib/low/KeccakP-1600-times2/SIMD128/KeccakP-1600-times2-SIMD128.c and
+lib/low/KeccakP-1600-times2/SIMD128/KeccakP-1600-times2-SIMD128.h:
+
+The Keccak-p permutations, designed by Guido Bertoni, Joan Daemen, Michaël Peeters and Gilles Van Assche.
+
+Implementation by Gilles Van Assche, hereby denoted as "the implementer".
+
+For more information, feedback or questions, please refer to the Keccak Team website:
+https://keccak.team/
+
+To the extent possible under law, the implementer has waived all copyright
+and related or neighboring rights to the source code in this file.
+http://creativecommons.org/publicdomain/zero/1.0/
+
+From lib/low/KeccakP-1600/ref-64bits/KeccakP-1600-reference.c:
+
+The eXtended Keccak Code Package (XKCP)
+https://github.com/XKCP/XKCP
+
+The Keccak-p permutations, designed by Guido Bertoni, Joan Daemen, Michaël Peeters and Gilles Van Assche.
+
+Implementation by the designers, hereby denoted as "the implementer".
+
+For more information, feedback or questions, please refer to the Keccak Team website:
+https://keccak.team/
+
+To the extent possible under law, the implementer has waived all copyright
+and related or neighboring rights to the source code in this file.
+http://creativecommons.org/publicdomain/zero/1.0/
+
+Adapted upstream components:
+
+- lib/low/KeccakP-1600/ref-64bits/KeccakP-1600-reference.c:
+  scalar `Keccak-f[1600]` round structure (theta column parity and D mixing,
+  rho 64-bit lane rotations, pi lane permutation, chi `x ^ (~y & z)` row step,
+  iota round constant XOR into lane 0), linear lane indexing `index(x, y) =
+  (x % 5) + 5 * (y % 5)`, and the 24 `KeccakRoundConstants` and 25
+  `KeccakRhoOffsets` tables. Round constants and rho offsets were extracted
+  programmatically from the C source and cross-checked against the FIPS 202
+  LFSR86540 and rho-walk derivations. Ported in `sha3/constants.mbt` and
+  `sha3/scalar.mbt` (`keccak_f_scalar`).
+- lib/low/KeccakP-1600-times2/SIMD128/KeccakP-1600-times2-SIMD128.c and
+  lib/low/KeccakP-1600-times2/SIMD128/KeccakP-1600-times2-SIMD128.h:
+  parallel two-instance state layout (`laneIndex(instanceIndex, lanePosition) =
+  lanePosition * 2 + instanceIndex`, so `V128` word `p` holds linear lane `p` of
+  instance 0 in 64-bit lane 0 and linear lane `p` of instance 1 in 64-bit lane 1),
+  `KeccakF1600RoundConstants`, `ANDnu128` complement-and semantics, lane-parallel
+  theta/rho/pi/chi/iota structure, and absorb via paired per-instance 64-bit lane
+  words. Ported in `sha3/simd.mbt` (`keccak_times2`, `hash_pair_simd_into`) using
+  portable `V128` `i64x2` intrinsics.
+
+Portability and adaptation notes:
+
+- On `native` SSE2 (baseline without SSSE3) and on `wasm` SIMD128 alike, `ROL64`
+  is computed with `i64x2_shl`/`i64x2_shr_u` plus `v128_or_` rather than upstream's
+  SSSE3 `_mm_shuffle_epi8` `rho8`/`rho56` specializations or `_mm_roti_epi64` XOP
+  form. No `i8x16_shuffle`, `i8x16_swizzle`, `UNPACKL`, or `UNPACKH` is used in
+  permutation rounds, avoiding native `pshufb` scalar fallbacks entirely.
+- Chi uses `@simd.v128_andnot(b2, b1)` (`b2 & ~b1`, single-instruction
+  `v128.andnot` on Wasm SIMD128 and `andn` via `_mm_andnot_si128(b1, b2)` on SSE2).
+  Pair packing (`pair_u64`) uses `i64x2_splat` + `i64x2_replace_lane`, and lane
+  extraction after the common phase uses `i64x2_extract_lane` with constant lane
+  indices — all pure register operations with zero per-round heap allocation.
+- FIPS 202 sponge parameters (rate 136 bytes, capacity 512 bits, domain byte
+  `0x06`, final bit `0x80` at byte `135`, 32-byte little-endian output) are
+  standard SHA3-256 parameters; official KATs in tests come from upstream
+  `tests/TestVectors/KeccakF-1600-IntermediateValues.txt` and
+  `tests/TestVectors/ShortMsgKAT_SHA3-256.txt` (checked against Python `hashlib`).
+- Out of scope (excluded): SHA3-224, SHA3-384, SHA3-512, SHAKE128, SHAKE256,
+  cSHAKE, KangarooTwelve, legacy Keccak `0x01` pre-FIPS domain suffix, hardware
+  SHA-3 instructions, AVX2/AVX-512/NEON-specific assembly, multithreading, and
+  upstream duplex/XOF interfaces. Only public-domain CC0 upstream permutation
+  files were adapted; no non-CC0 upstream code is incorporated. See `README.md`
+  for the exact backend dispatch matrix and `LICENSE-CC0` for the CC0 1.0 text.

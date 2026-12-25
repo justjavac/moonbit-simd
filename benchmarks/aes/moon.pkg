@@ -1,0 +1,9 @@
+import {
+  "justjavac/aes",
+  "moonbitstack/mooncrypt/cipher/aes" @mc_aes,
+  "moonbitstack/mooncrypt/cipher/mode" @mc_mode,
+  "moonbitlang/core/bench",
+  "moonbitlang/core/env",
+} for "wbtest"
+
+supported_targets = "native + wasm + wasm-gc + js"

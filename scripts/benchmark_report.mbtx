@@ -4835,7 +4835,8 @@ fn pg(
 ///|
 let port_module_dirs : Array[String] = [
   "hex", "xxhash", "blake3", "chacha20", "csv", "simsort", "levenshtein", "jsonscan",
-  "transcode", "hashbrown", "lz4", "blake2", "sha256", "adler32", "varint",
+  "transcode", "hashbrown", "lz4", "blake2", "sha256", "adler32", "varint", "snappy",
+  "poly1305", "aes", "sha512", "sha3",
 ]
 
 ///|
@@ -4861,6 +4862,11 @@ fn port_spec(dir : String) -> PortSpec raise {
     "sha256" => sha256_port_spec()
     "adler32" => adler32_port_spec()
     "varint" => varint_port_spec()
+    "snappy" => snappy_port_spec()
+    "poly1305" => poly1305_port_spec()
+    "aes" => aes_port_spec()
+    "sha512" => sha512_port_spec()
+    "sha3" => sha3_port_spec()
     other => fail("Unknown port report spec: \{other}")
   }
 }
@@ -6762,6 +6768,902 @@ fn varint_port_spec() -> PortSpec {
     param_meaning: "value variant seed (0 or 1, selecting 1/4 or 3/4 of the canonical length range) for enc-one; decode at byte offset (0 or 1) inside the view for dec-one; value distribution code (0 = tiny 0..255, 1 = mixed 1..10-byte u64, 2 = 32-bit range u32 values) for enc-seq and dec-seq",
     method_text: "Ports unsigned 64-bit LEB128 (`varint-simd` 0.4.1 minus its BMI2 `pdep`/`pext` CPU feature path, which this repository does not assume; our `pext56` bit packing is a pure SWAR shift/mask butterfly, not the BMI2 instruction). Labels are `own-scalar` (`simd=false`), `own-simd` (`simd=true`), and `moonvar` (`moonbitstack/moonvar/leb128@0.4.0`). All cases measure nanoseconds per public call and keep results with `bench.keep`. Actual measured dispatch (`simd=true`): `encode_u64` runs the same direct exact-size byte loop for both `simd` settings on all backends (measured faster than `pdep` butterfly packing and `clz` formulas on native MSVC); `decode_u64` uses a 16-byte `V128` `i8x16_bitmask` + `pext56` fast path when `>=16` view bytes remain and 8-byte SWAR for `8..15` remaining bytes on `native`/`wasm`, scalar loop otherwise; `encode_u64s` uses a `V128` `i32x4` four-value pass-1 byte-length kernel for all-`u32` groups on `native`/`wasm` (scalar pass 1 for groups containing values `>= 2^32` and on `wasm-gc`/`js`) and a shared single-allocation pass 2; `decode_u64s` checks a 16-byte `i8x16_bitmask` per 16 values on `native`/`wasm` and widens `m == 0` (16 consecutive 1-octet values) blocks via `V128` extension chains while running an inline scalar 16-value span for mixed blocks. `enc-one` allocates fresh `Bytes` per call in all labels; `dec-one` decodes a 7-octet value at `at = param` inside a `size`-byte view; `enc-seq` `moonvar` uses a fresh core `Buffer()` plus `@mv.write` loop and `to_bytes()` inside timing; `dec-seq` `moonvar` allocates a fresh `Array[UInt64]` and loops `try! @mv.decode(view, at=offset)` inside timing. All timed inputs are canonical encodings verified equal across labels in `verify()` outside timing (strict `Overflow` on 10th octet `> 0x01` vs `moonvar`'s silent bit drop is covered in separate correctness tests). Snapshot provenance: the three OS records in this report all come from one complete single-library `workflow_dispatch` run on attempt 1 (`run_id` shown above) on source commit `c2160bd95a413e1f2b3a8b77ed53c73049a985bb`; the five batch-5 libraries were measured in separate per-library CI runs to stay within runner queue limits, and each module snapshot is internally one run, one attempt, one commit.",
     bottleneck_text: "All `varint` cases use unit `ns` per public call. Ratios are 3-OS medians of unrounded mean-time ratios (`SIMD speedup` = `own-scalar` / `own-simd` time; `best-ours` vs `moonvar` = `moonvar` time / best `own-*` time, **above 1 = ours faster**). CV >= 5% is common on shared CI runners (especially `js`, where ~44% of cases have CV >= 5%), so single-varint sub-100 ns differences within ~1.1x should be treated as noise.\n\n**Strong cases (bulk decode and single encode).**\n- **Bulk decode `dec-seq` is 4-10x faster than `moonvar` on `native` and `wasm`, and 1.5-2.6x on `wasm-gc`.** `best-ours vs moonvar` medians on `native` are **10.19x (`128:0`) and 8.88x (`4096:0`)** on tiny values, **5.45-5.67x** on mixed `param=1` (`dec-seq:65536:1` **4.35x**), and **3.84x** on `u32` range `param=2`; on `wasm` **6.65x / 8.03x** (`128:0`/`4096:0`), **4.13-4.86x** mixed, **4.44x** `u32`; on `wasm-gc` **1.52-2.56x**. Concrete CI medians (3-OS median of mean ns per call): `dec-seq:4096:0` `own-scalar` **6,358 ns** on native and **11,718 ns** on `wasm` vs `moonvar` **81,148 ns** and **96,910 ns**; `dec-seq:65536:1` `own-simd` **303,826 ns** native and **429,142 ns** `wasm` vs `moonvar` **1,264,701 ns** and **1,750,315 ns**. Cause: `moonvar` has no bulk array API, so its adapter loops `@mv.decode` per element, where a raising function returning `(UInt64, Int32)` incurs a function call plus error-union/tuple boxing per element on linear-memory backends; our `decode_u64s` decodes all `count` values in ONE inline loop with zero per-element calls or heap tuples (and both `own-scalar` and `own-simd` share nearly all of this win  -  see SIMD caveat below).\n- **Single encode `enc-one` beats `moonvar` by ~2.6-3.3x on native, ~2.6-4.1x on `wasm`, ~2.3-3.2x on `wasm-gc`, and 1.1-2.6x on `js`.** Native medians `2.74-3.32x` (`enc-one:2:0` CI means: ours **19 ns scalar / 22 ns SIMD** vs `moonvar` **66 ns**), `wasm` `2.57-4.14x` (47 vs 131 ns at `2:0`), `wasm-gc` `2.33-3.16x`. Cause: `encode_u64` computes exact length and writes directly into ONE exact-length `FixedArray[Byte]` returned zero-copy via `unsafe_reinterpret_as_bytes()`, whereas `moonvar` `encode` allocates and copies via its encoding path. **Note `encode_u64` intentionally uses the same direct byte loop for `simd=true` and `simd=false`** on every backend (`SIMD/sc` ~1.0)  -  measured release benchmarks showed `UInt64::clz` lowering to a software runtime call on MSVC and `pdep56` butterfly packing losing to a simple byte loop on 1-10 byte outputs, so `encode_u64` does not claim a SIMD speedup.\n\n**Weak or SIMD-limited cases and reasons.**\n- **Bulk encode `enc-seq` is SLOWER than `moonvar` on `js` (`best-ours` **0.69-0.87x**, ours ~1.15-1.45x slower; `own-scalar` even slower at `0.69-0.83x` of `moonvar`).** Cause: `encode_u64s` uses **two passes** over `values` (pass 1 exact byte-length sum, pass 2 byte stores), and pass 1 uses `leb128_size_loop` which loops `value >> 7` in `UInt64`; on `js` `UInt64` is `BigInt`, so our sizing pass performs ~1-10 BigInt shift operations per value on top of pass 2's BigInt shifts. `moonvar` `write` does ONE pass appending into a geometrically growing core `Buffer`, and `Buffer.to_bytes()` copies the accumulated bytes in native TypedArray copy code  -  far cheaper on JS than an extra BigInt shift pass per value, outweighing our single-allocation advantage.\n- **Bulk decode `dec-seq` and single decode `dec-one` show almost NO SIMD speedup over our own scalar (`SIMD/sc` medians ~0.96-1.04 for `dec-seq` and ~0.88-1.17 for `dec-one`).** `dec-seq` vector path only widens blocks where the 16-byte continuation mask `m == 0` (16 consecutive values `< 0x80`, i.e. 1-octet values). Even our `param=0` 'tiny' distribution draws values from **`0..=255`** (`rand & 0xFF`), and values `128..255` encode as **two-octet** LEB128 with first byte `0x80..0xFF` (MSB set)  -  so on `param=0` roughly half the octets have MSB set and a run of 16 consecutive MSB-clear octets occurs with probability ~(0.5)^16 (~1 in 65,536 blocks)! Mixed `param=1` and `u32` `param=2` streams also virtually never hit `m == 0`. Consequently `decode_u64s_vector_linear` almost always falls into its `m != 0` branch which runs the **same inline 16-value scalar span** plus one extra 16-byte `V128` load, `i8x16_bitmask` and branch per 16 values (e.g. native `dec-seq:4096:0` 3-OS median means are `6,358 ns` scalar vs `8,090 ns` SIMD for one workload where vector checks added overhead, and ~parity elsewhere). Our `dec-seq` 4-10x win on native/`wasm` over `moonvar` is therefore an **API/bulk-loop structural win (no per-element raising call or tuple allocation), not a SIMD vectorization win**. Similarly `dec-one` (`moonvar` vs best-ours medians `1.04-1.14x` native, `0.98-1.38x` other backends, `~1.0x` on `js`) is dominated by the per-call `raise` result-tuple boxing (`moonbit_result`) and call overhead rather than LEB128 math; its `V128`/`pext56` fast path gives only modest ~1.04-1.17x gains on native `dec-one:16` (where ~2-5 ns per 21-29 ns call is visible).\n- **Vector pass-1 sizing in `encode_u64s` is distribution-alignment sensitive.** On `native`, `SIMD/sc` is **1.62x on `4096:2` (`u32` range)** and **1.26x on `4096:0`** (pure `<256` values where all groups enter the `V128` `i32x4` 4-value sizing path), but only **1.08-1.12x on mixed `param=1`** and **~1.08x on `65536:1`**. On `wasm` mixed `param=1`, SIMD pass-1 sizing is **slower than scalar (`SIMD/sc` 0.75-0.82 on `enc-seq:128:1`/`4096:1`, 0.82 on `65536:1`)** even though `enc-seq` overall still beats `moonvar` on `wasm` (1.73-2.45x). Cause is deterministic alignment between the benchmark generator and the SIMD group width: `param=1` places full-`UInt64` values (`>= 2^32` with probability 1 - 2^-32) at fixed indices `i % 4 == 3`, while the vector kernel groups values in strides of 4 starting at `i = 0, 4, 8, ...`. Therefore **every single 4-value group contains a `>= 2^32` value at lane 3** and fails the group precheck `(v0|v1|v2|v3) <= 0xFFFFFFFF`  -  **0% of groups on `param=1` ever enter the vector sizing body** (vector path is only exercised on `param=0` and `param=2`!), while still paying per-group 4 `UInt64` loads, `UInt64` OR + compare and branch overhead before running 4 scalar `leb128_size_loop` calls. On native branch prediction hides most of that overhead (~1.08-1.12x residual gain from loop/code layout); on `wasm` the wasted group precheck and flushed-accumulator bookkeeping cost ~18-25% extra pass-1 time. Shuffling the same multiset of values so `>= 2^32` values are not deterministically aligned to every 4th lane would allow a large fraction of groups into the vector kernel.",
+    groups,
+  }
+}
+
+///|
+fn snappy_port_spec() -> PortSpec {
+  let impls = ["own-scalar", "own-simd", "gaato"]
+  let groups : Array[PortGroup] = []
+  groups.push(
+    pg(
+      "c-ascii-4k",
+      4096,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=4096,
+      show=true,
+      title="Snappy raw compress ascii-4k, 4096 input bytes (offset 0)",
+    ),
+  )
+  groups.push(
+    pg(
+      "c-text-64k",
+      65536,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=true,
+      title="Snappy raw compress text-64k, 65536 input bytes (offset 0)",
+    ),
+  )
+  groups.push(
+    pg(
+      "c-zero-64k",
+      65536,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=false,
+      title="Snappy raw compress zero-64k, 65536 input bytes (offset 0)",
+    ),
+  )
+  groups.push(
+    pg(
+      "c-random-64k",
+      65536,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=true,
+      title="Snappy raw compress random-64k, 65536 input bytes (offset 0)",
+    ),
+  )
+  groups.push(
+    pg(
+      "c-repeat-1m",
+      1048576,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=1048576,
+      show=true,
+      title="Snappy raw compress repeat-1m, 1048576 input bytes (offset 0)",
+    ),
+  )
+  groups.push(
+    pg(
+      "c-offset-1",
+      32768,
+      1,
+      impls,
+      unit="GiB/s",
+      bytes=32768,
+      show=false,
+      title="Snappy raw compress offset-1, 32768 input bytes at view offset 1",
+    ),
+  )
+  groups.push(
+    pg(
+      "d-ascii-4k",
+      4096,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=4096,
+      show=false,
+      title="Snappy raw decompress ascii-4k, 4096 uncompressed bytes (compressed view offset 0)",
+    ),
+  )
+  groups.push(
+    pg(
+      "d-text-64k",
+      65536,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=true,
+      title="Snappy raw decompress text-64k, 65536 uncompressed bytes (compressed view offset 0)",
+    ),
+  )
+  groups.push(
+    pg(
+      "d-zero-64k",
+      65536,
+      1,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=true,
+      title="Snappy raw decompress zero-64k, 65536 uncompressed bytes (compressed view offset 1)",
+    ),
+  )
+  groups.push(
+    pg(
+      "d-random-64k",
+      65536,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=false,
+      title="Snappy raw decompress random-64k, 65536 uncompressed bytes (compressed view offset 0)",
+    ),
+  )
+  groups.push(
+    pg(
+      "d-repeat-1m",
+      1048576,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=1048576,
+      show=true,
+      title="Snappy raw decompress repeat-1m, 1048576 uncompressed bytes (compressed view offset 0)",
+    ),
+  )
+  groups.push(
+    pg(
+      "d-short-32",
+      32,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=32,
+      show=true,
+      title="Snappy raw decompress short-32, 32 uncompressed bytes (compressed view offset 0)",
+    ),
+  )
+  {
+    dir: "snappy",
+    title: "Snappy raw block compression and decompression benchmarks (Google snappy 1.2.2 port)",
+    case_count: 36,
+    upstream: {
+      "package": "snappy",
+      "version": "1.2.2",
+      "repository": "https://github.com/google/snappy",
+      "path_in_vcs": ".",
+      "revision": "6af9287fbdb913f0794d0148c6aa43b58e63c8e3",
+      "license": "BSD-3-Clause",
+      "scope": "Snappy raw block format (varint uncompressed length preamble plus literal/copy elements), not the framing format with stream identifier and CRC32C checksums",
+      "timed": false,
+    },
+    comparisons: [
+      {
+        "label": "gaato",
+        "package": "gaato/snappy",
+        "version": "0.1.1",
+        "license": "Apache-2.0",
+        "api": "compress_raw(BytesView) on c-* and decompress_raw(BytesView, max_output=size) on d-* raw Snappy format (not framing), on identical borrowed BytesView slices at the specified view offsets with no timed input conversion",
+      },
+    ],
+    size_meaning: "uncompressed payload byte length view.length() (for both c-* compress input view length and d-* decompress original uncompressed byte count; GiB/s throughput uses uncompressed bytes on every case)",
+    param_meaning: "input view byte offset in backing Bytes for c-* compress cases (0 or 1); compressed view byte offset in backing Bytes for d-* decompress cases (1 for d-zero-64k, 0 otherwise)",
+    method_text: "Ports the **Snappy raw block format** (varint uncompressed length preamble plus literal/copy elements, not the Snappy framing format with stream identifier and CRC32C frame checksums) after Google `snappy` v1.2.2 format rules, with portable `V128` literal/match copy and match-extension counting on `native` and `wasm` when `simd=true` and scalar kernels when `simd=false` or on `wasm-gc`/`js`. Labels are `own-scalar` (`simd=false`), `own-simd` (`simd=true`), and `gaato` (`gaato/snappy@0.1.1` `compress_raw`/`decompress_raw` on raw format). All labels receive the identical borrowed `BytesView` slice with view offset `<param>` (`0` or `1`) and no timed input `to_owned` conversion. Compress returns fresh `Bytes` inside timing; decompress passes `max_output=size, expected_size=size` to ours and `max_output=size` (output limit cap in `gaato`) to `gaato`, decoding one shared compressed stream prepared outside timing by our scalar compressor and cross-verified with `gaato` outside timing in `verify()`. Throughput in GiB/s is uncompressed payload bytes per second (uncompressed bytes read for `c-*`, produced for `d-*`).",
+    bottleneck_text: "Initial qualitative notes (measured CI ratios and verified root causes are recorded after the CI snapshot run): Snappy raw block compression relies on scalar hash-table probes and skip loops, so SIMD request (`own-simd` vs `own-scalar`) mainly accelerates literal/match copying and match-length counting on compressible or long-run inputs; high-entropy or short-match text workloads may show small or negative SIMD/scalar ratios. Decompression speed against `gaato` depends on sequence length distribution and exact-length bounded copies versus internal window copying. On `wasm-gc` and `js` `simd=true` uses scalar fallback (`SIMD/scalar` near 1x).",
+    groups,
+  }
+}
+
+///|
+fn poly1305_port_spec() -> PortSpec {
+  let impls = ["own-scalar", "own-simd", "mooncrypt"]
+  let groups : Array[PortGroup] = []
+  groups.push(
+    pg(
+      "mac-empty",
+      0,
+      0,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="Poly1305 one-shot MAC on 0 input bytes (32B key, offset 0)",
+    ),
+  )
+  groups.push(
+    pg(
+      "mac-64",
+      64,
+      0,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="Poly1305 one-shot MAC on 64 input bytes (32B key, offset 0)",
+    ),
+  )
+  groups.push(
+    pg(
+      "mac-1k",
+      1024,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=1024,
+      show=true,
+      title="Poly1305 one-shot MAC on 1024 input bytes (32B key, offset 0)",
+    ),
+  )
+  groups.push(
+    pg(
+      "mac-4k",
+      4096,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=4096,
+      show=false,
+      title="Poly1305 one-shot MAC on 4096 input bytes (32B key, offset 0)",
+    ),
+  )
+  groups.push(
+    pg(
+      "mac-4k-off1",
+      4096,
+      1,
+      impls,
+      unit="GiB/s",
+      bytes=4096,
+      show=false,
+      title="Poly1305 one-shot MAC on 4096 input bytes (32B key, view offset 1)",
+    ),
+  )
+  groups.push(
+    pg(
+      "mac-64k",
+      65536,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=true,
+      title="Poly1305 one-shot MAC on 65536 input bytes (32B key, offset 0)",
+    ),
+  )
+  groups.push(
+    pg(
+      "mac-1m",
+      1048576,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=1048576,
+      show=true,
+      title="Poly1305 one-shot MAC on 1048576 input bytes (32B key, offset 0)",
+    ),
+  )
+  groups.push(
+    pg(
+      "stream-64k",
+      65536,
+      1024,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=false,
+      title="Poly1305 streaming MAC on 65536 total bytes in 1024-byte writes",
+    ),
+  )
+  groups.push(
+    pg(
+      "stream-64k",
+      65536,
+      4096,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=false,
+      title="Poly1305 streaming MAC on 65536 total bytes in 4096-byte writes",
+    ),
+  )
+  groups.push(
+    pg(
+      "stream-1m",
+      1048576,
+      16384,
+      impls,
+      unit="GiB/s",
+      bytes=1048576,
+      show=true,
+      title="Poly1305 streaming MAC on 1048576 total bytes in 16384-byte writes",
+    ),
+  )
+  groups.push(
+    pg(
+      "stream-small-chunks",
+      65536,
+      64,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=false,
+      title="Poly1305 streaming MAC on 65536 total bytes in 64-byte writes",
+    ),
+  )
+  groups.push(
+    pg(
+      "stream-unaligned-chunks",
+      65535,
+      65,
+      impls,
+      unit="GiB/s",
+      bytes=65535,
+      show=true,
+      title="Poly1305 streaming MAC on 65535 total bytes in 65-byte target chunks (final 15-byte chunk)",
+    ),
+  )
+  {
+    dir: "poly1305",
+    title: "Poly1305 message authentication code benchmarks (RustCrypto poly1305 0.9.1 port)",
+    case_count: 36,
+    upstream: {
+      "package": "poly1305",
+      "version": "0.9.1",
+      "repository": "https://github.com/RustCrypto/universal-hashes",
+      "path_in_vcs": "poly1305",
+      "revision": "eeae3f3ca8ec0000ff1d8c463357d6f1ed134f85",
+      "license": "MIT",
+      "scope": "Poly1305 one-time MAC (32-byte key, 16-byte tag), one-shot and streaming state; parallel-lane polynomial lineage from RustCrypto backend/simd.rs and limb arithmetic; upstream dual MIT OR Apache-2.0, MIT selected",
+      "timed": false,
+    },
+    comparisons: [
+      {
+        "label": "mooncrypt",
+        "package": "moonbitstack/mooncrypt/mac/poly1305",
+        "version": "0.5.2",
+        "license": "Apache-2.0",
+        "api": "mac(key, msg) on mac-* and fresh Poly1305::new(key)/write/finish() once per timed callback on stream-* (mooncrypt finish is one-time consuming; all labels construct a fresh instance per timed stream call with a shared 32-byte key)",
+      },
+    ],
+    size_meaning: "input view byte length for one-shot mac-* cases and total byte count across all pre-sliced write chunks (including the final short chunk) for stream-* cases",
+    param_meaning: "input view byte offset in backing Bytes (0 or 1) for mac-* cases; target write chunk byte size (1024, 4096, 16384, 64, or 65  -  for stream-unaligned-chunks 65535-byte total gives 1008 full 65-byte chunks plus a final 15-byte chunk) for stream-* cases",
+    method_text: "Ports RFC 8439 **Poly1305 one-time MAC** (32-byte key clamped into `r`, 16-byte pad `s`, modulus `2^130 - 5`) following RustCrypto `poly1305` 0.9.1 four-lane polynomial state machine (`backend/simd.rs`) and limb arithmetic ported to portable `V128` on `native` and `wasm` when `simd=true` (scalar limb path on `wasm-gc`/`js` and for `simd=false`). Labels are `own-scalar` (`simd=false`), `own-simd` (`simd=true`), and `mooncrypt` (`moonbitstack/mooncrypt/mac/poly1305@0.5.2`). `mac-*` calls one-shot `mac(key, view)` (`mooncrypt` `mac(key, msg)`) on a shared prebuilt 32-byte key and borrowed `BytesView` slices (offsets `0` or `1`), returning fresh 16-byte `Bytes` kept via `bench.keep`; `mac-empty` and `mac-64` are reported in ns, larger cases in GiB/s. `stream-*` pre-slices write chunks outside timing and inside each timed callback constructs a **fresh** `Poly1305` for all three labels, writes all pre-sliced chunks (including the 15-byte final chunk on `stream-unaligned-chunks`), and calls finalization **once**  -  our non-consuming `digest()` (computes on local copies of state) vs `mooncrypt` consuming `finish()` (mutates its fresh instance once per timed call). All outputs are verified outside timing against independent Python big-integer Poly1305 expected tags embedded offline.",
+    bottleneck_text: "Initial qualitative notes (measured CI ratios and verified root causes are recorded after the CI snapshot run): Poly1305 evaluates a polynomial modulo 2^130 - 5. Four-lane parallel Horner evaluation breaks the serial accumulator chain within parallel groups at the cost of limb multiply/carry/fold vector instructions and power-of-R merge work at group boundaries. Short messages (`mac-empty`, `mac-64`) pay fixed setup and finalization costs and are reported in ns. On `js` `UInt64` arithmetic lowers to BigInt (or limb width chosen by scalar path)  -  measured ratios and root causes are filled from CI results. Streaming with 64-byte or 65-byte writes exercises buffer copies before SIMD groups can form.",
+    groups,
+  }
+}
+
+///|
+fn aes_port_spec() -> PortSpec {
+  let impls = ["own-scalar", "own-simd", "mooncrypt"]
+  let groups : Array[PortGroup] = []
+  groups.push(
+    pg(
+      "ecb128-enc-64",
+      64,
+      0,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="AES-128 ECB encrypt 64 bytes (4 blocks, offset 0, ns)",
+    ),
+  )
+  groups.push(
+    pg(
+      "ecb128-enc-64k",
+      65536,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=true,
+      title="AES-128 ECB encrypt 65536 bytes (offset 0)",
+    ),
+  )
+  groups.push(
+    pg(
+      "ecb128-enc-1m",
+      1048576,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=1048576,
+      show=true,
+      title="AES-128 ECB encrypt 1048576 bytes (offset 0)",
+    ),
+  )
+  groups.push(
+    pg(
+      "ecb128-enc-4k-off1",
+      4096,
+      1,
+      impls,
+      unit="GiB/s",
+      bytes=4096,
+      show=false,
+      title="AES-128 ECB encrypt 4096 bytes at view offset 1",
+    ),
+  )
+  groups.push(
+    pg(
+      "ecb128-dec-64k",
+      65536,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=true,
+      title="AES-128 ECB decrypt 65536 ciphertext bytes (offset 0)",
+    ),
+  )
+  groups.push(
+    pg(
+      "ecb128-dec-1m",
+      1048576,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=1048576,
+      show=false,
+      title="AES-128 ECB decrypt 1048576 ciphertext bytes (offset 0)",
+    ),
+  )
+  groups.push(
+    pg(
+      "ecb256-enc-64k",
+      65536,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=true,
+      title="AES-256 ECB encrypt 65536 bytes (offset 0)",
+    ),
+  )
+  groups.push(
+    pg(
+      "ecb256-enc-1m",
+      1048576,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=1048576,
+      show=false,
+      title="AES-256 ECB encrypt 1048576 bytes (offset 0)",
+    ),
+  )
+  groups.push(
+    pg(
+      "ctr128-4k",
+      4096,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=4096,
+      show=false,
+      title="AES-128-CTR XOR 4096 bytes with fixed 16-byte IV (offset 0)",
+    ),
+  )
+  groups.push(
+    pg(
+      "ctr128-64k-off1",
+      65536,
+      1,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=true,
+      title="AES-128-CTR XOR 65536 bytes at view offset 1 with fixed 16-byte IV",
+    ),
+  )
+  groups.push(
+    pg(
+      "ctr256-1m",
+      1048576,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=1048576,
+      show=true,
+      title="AES-256-CTR XOR 1048576 bytes with fixed 16-byte IV (offset 0)",
+    ),
+  )
+  groups.push(
+    pg(
+      "ctr128-partial",
+      65537,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=65537,
+      show=true,
+      title="AES-128-CTR XOR 65537 bytes including partial 1-byte tail block (offset 0)",
+    ),
+  )
+  {
+    dir: "aes",
+    title: "Bitsliced AES benchmarks (RustCrypto aes 0.9.4 fixslice port)",
+    case_count: 36,
+    upstream: {
+      "package": "aes",
+      "version": "0.9.4",
+      "repository": "https://github.com/RustCrypto/block-ciphers",
+      "path_in_vcs": "aes",
+      "revision": "f57bf6f1b94f67350def429296b7e0d47d386507",
+      "license": "MIT",
+      "scope": "Software fixsliced bitsliced AES-128/192/256 raw block encryption/decryption and stateless AES-CTR with full-width big-endian counter (no hardware AES-NI path); upstream dual MIT OR Apache-2.0, MIT selected",
+      "timed": false,
+    },
+    comparisons: [
+      {
+        "label": "mooncrypt",
+        "package": "moonbitstack/mooncrypt/cipher/aes",
+        "companion_package": "moonbitstack/mooncrypt/cipher/mode",
+        "version": "0.5.2",
+        "license": "Apache-2.0",
+        "api": "prebuilt Cipher::new(key) outside timing for ecb-* with encrypt_blocks(view)/decrypt_blocks(view) inside timer; fresh Ctr::new(cipher, iv)/apply(view) inside timer on ctr-* (mirrors stateless ctr_xor(iv, view) local counter initialization per call)",
+      },
+    ],
+    size_meaning: "input view byte length processed per call (plaintext or ciphertext bytes for ECB, input/output bytes XORed for CTR; 64, 4096, 65536, 65537, 1048576)",
+    param_meaning: "input view byte offset in backing Bytes (0 or 1 for aligned/unaligned view variants; 0 otherwise)",
+    method_text: "Ports software **fixsliced bitsliced AES-128/192/256** (no hardware AES-NI path) after RustCrypto `aes` 0.9.4 `backends/fixslice` (bitsliced S-box Boolean circuit, ShiftRows, MixColumns, key expansion), with `simd=false` running scalar bit-plane words on all backends and `simd=true` running portable `V128` parallel bitslice batches on `native` and `wasm` (scalar fallback on `wasm-gc`/`js`). Labels are `own-scalar` (`simd=false`), `own-simd` (`simd=true`), and `mooncrypt` (`moonbitstack/mooncrypt/cipher/aes@0.5.2` plus `cipher/mode` `Ctr`  -  `mooncrypt` uses BearSSL CT64 4-block bitsliced batches in `encrypt_blocks`/`decrypt_blocks`). `ecb-*` prebuilds `Cipher` objects (round keys expanded) outside timing for all three labels and times `encrypt_blocks(view)`/`decrypt_blocks(view)` returning fresh exact-length `Bytes` with no padding; raw ECB block operations are deterministic per block (benchmarked here as a block-permutation primitive, not recommended for semantic encryption without an IV mode). `ctr-*` times stateless one-shot `ctr_xor(iv, view)` on prebuilt `Cipher` (local full-width big-endian counter block initialized inside each timed call) against `mooncrypt` fresh `Ctr::new(mc_cipher, iv)` inside each timed callback followed by `.apply(view)` (fresh `Ctr` required because `mooncrypt` `Ctr` mutates its counter on `apply`; `mc_cipher` prebuilt outside timing). Throughput uses input bytes (`GiB/s`) except 64-byte `ecb128-enc-64` in ns.",
+    bottleneck_text: "Initial qualitative notes (measured CI ratios and verified root causes are recorded after the CI snapshot run): bitsliced fixslice processes multiple independent blocks per Boolean S-box circuit evaluation, so block-batched `encrypt_blocks`/`decrypt_blocks` and counter-batched `ctr_xor` can parallelize across lanes cleanly without table lookups. Small block counts (`ecb128-enc-64`) pay transposition overhead over few batches. `mooncrypt` uses BearSSL CT64 4-lane batches (pure `UInt64` operations, which on `js` become BigInt if our fallback or mooncrypt path uses 64-bit words  -  record measured JS ratios and exact causes from CI data). `wasm-gc`/`js` `simd=true` runs scalar fallback for our `V128` path as documented.",
+    groups,
+  }
+}
+
+///|
+fn sha512_port_spec() -> PortSpec {
+  let impls = ["own-scalar", "own-simd", "mooncrypt"]
+  let groups : Array[PortGroup] = []
+  groups.push(
+    pg(
+      "hash-empty",
+      0,
+      0,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="SHA-512 hash-empty, 0 input bytes (offset 0, ns)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-128",
+      128,
+      0,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="SHA-512 hash-128, 128 input bytes (one block, offset 0, ns)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-1k",
+      1024,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=1024,
+      show=false,
+      title="SHA-512 hash-1k, 1024 input bytes (offset 0)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-1k-off1",
+      1024,
+      1,
+      impls,
+      unit="GiB/s",
+      bytes=1024,
+      show=false,
+      title="SHA-512 hash-1k, 1024 input bytes at view offset 1",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-64k",
+      65536,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=true,
+      title="SHA-512 hash-64k, 65536 input bytes (offset 0)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-64k-off1",
+      65536,
+      1,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=false,
+      title="SHA-512 hash-64k, 65536 input bytes at view offset 1",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-1m",
+      1048576,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=1048576,
+      show=true,
+      title="SHA-512 hash-1m, 1048576 input bytes (offset 0)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-1m-off1",
+      1048576,
+      1,
+      impls,
+      unit="GiB/s",
+      bytes=1048576,
+      show=false,
+      title="SHA-512 hash-1m, 1048576 input bytes at view offset 1",
+    ),
+  )
+  groups.push(
+    pg(
+      "stream-64k",
+      65536,
+      1024,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=false,
+      title="SHA-512 streaming on 65536 bytes in 1024-byte writes",
+    ),
+  )
+  groups.push(
+    pg(
+      "stream-64k",
+      65536,
+      4096,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=false,
+      title="SHA-512 streaming on 65536 bytes in 4096-byte writes",
+    ),
+  )
+  groups.push(
+    pg(
+      "stream-1m",
+      1048576,
+      16384,
+      impls,
+      unit="GiB/s",
+      bytes=1048576,
+      show=true,
+      title="SHA-512 streaming on 1048576 bytes in 16384-byte writes",
+    ),
+  )
+  groups.push(
+    pg(
+      "stream-small-chunks",
+      65536,
+      128,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=true,
+      title="SHA-512 streaming on 65536 bytes in 128-byte writes",
+    ),
+  )
+  {
+    dir: "sha512",
+    title: "SHA-512 hashing benchmarks (RustCrypto sha2 0.11.3 port)",
+    case_count: 36,
+    upstream: {
+      "package": "sha2",
+      "version": "0.11.3",
+      "repository": "https://github.com/RustCrypto/hashes",
+      "path_in_vcs": "sha2",
+      "revision": "7e226b747492b69c28aeab39036ac2e0478aebe3",
+      "license": "MIT",
+      "scope": "SHA-512 only (no SHA-384, SHA-512/224, SHA-512/256 and no SHA-NI hardware path); software V128 schedule port from wasm32_simd128.rs; upstream dual MIT OR Apache-2.0, MIT selected",
+      "timed": false,
+    },
+    comparisons: [
+      {
+        "label": "mooncrypt",
+        "package": "moonbitstack/mooncrypt/hash/sha2",
+        "version": "0.5.2",
+        "license": "Apache-2.0",
+        "api": "hash(BytesView, kind=Sha512) on hash-* and Hasher::new(kind=Sha512)/write/finish() on stream-* (kind explicitly Sha512 on every call, fresh hasher per timed callback, non-consuming finish)",
+      },
+    ],
+    size_meaning: "input view byte length for one-shot hash-* cases and total byte count across all pre-sliced write chunks for stream-* cases",
+    param_meaning: "input view byte offset in backing Bytes (0 or 1) for hash-* cases; pre-sliced write chunk byte size (1024, 4096, 16384, or 128) for stream-* cases",
+    method_text: "Ports **SHA-512 only** (FIPS 180-4: 128-byte blocks, 80 rounds, 112-byte padding threshold, 128-bit big-endian bit length; no SHA-384/512-t and no SHA-NI hardware path) after RustCrypto `sha2` 0.11.3 `sha512/wasm32_simd128.rs` two-lane `i64x2` schedule layout on `V128` plus scalar `UInt64` rounds on extracted schedule lanes on `native` and `wasm` when `simd=true`, and straight-line scalar `UInt64` rounds when `simd=false` or on `wasm-gc`/`js`. Labels are `own-scalar` (`simd=false`), `own-simd` (`simd=true`), and `mooncrypt` (`moonbitstack/mooncrypt/hash/sha2@0.5.2` with explicit `kind=Sha512` on every call because default is `Sha256`). One-shot `hash-*` passes identical borrowed `BytesView` slices (offsets `0` or `1`) and allocates fresh 64-byte digests inside timing (`hash-empty` and `hash-128` in ns, others in `GiB/s`). `stream-*` pre-slices chunks outside timing and inside each timed callback constructs a fresh hasher for all three labels, writes all chunks, and calls non-consuming `digest()`/`finish()`, kept via `bench.keep`. All benchmark cases verify against offline Python `hashlib.sha512` digests in `verify()` outside timing.",
+    bottleneck_text: "Initial qualitative notes (measured CI ratios and verified root causes are recorded after the CI snapshot run): the `i64x2` schedule precomputes `W+K` pairs two rounds per vector while 80 rounds execute serially on extracted scalar `UInt64` values (SHA-512 rounds chain serially and lack SHA-NI hardware). Rotates in portable `V128` require shift/shift/or and native SSE2 lane permutes avoid SSSE3 byte shuffles. Expect backend-dependent SIMD vs scalar behavior (compare `native` vs `wasm`) and small-input setup/finalization costs (`hash-empty`, `hash-128` reported in ns). `js` `UInt64` scalar rounds use BigInt arithmetic. Measured CI ratios and causes are filled from the snapshot.",
+    groups,
+  }
+}
+
+///|
+fn sha3_port_spec() -> PortSpec {
+  let impls = ["own-scalar", "own-simd", "core"]
+  let groups : Array[PortGroup] = []
+  groups.push(
+    pg(
+      "hash-empty",
+      0,
+      0,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="SHA3-256 hash-empty, 0 input bytes (offset 0, ns)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-64",
+      64,
+      0,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="SHA3-256 hash-64, 64 input bytes (offset 0, ns)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-1k",
+      1024,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=1024,
+      show=false,
+      title="SHA3-256 hash-1k, 1024 input bytes (offset 0)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-1k-off1",
+      1024,
+      1,
+      impls,
+      unit="GiB/s",
+      bytes=1024,
+      show=false,
+      title="SHA3-256 hash-1k, 1024 input bytes at view offset 1",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-64k",
+      65536,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=true,
+      title="SHA3-256 hash-64k, 65536 input bytes (offset 0)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-1m",
+      1048576,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=1048576,
+      show=true,
+      title="SHA3-256 hash-1m, 1048576 input bytes (offset 0)",
+    ),
+  )
+  groups.push(
+    pg(
+      "batch-small",
+      512,
+      16,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="SHA3-256 batch hash_many of 16 messages x 32 bytes = 512 total bytes (ns/batch)",
+    ),
+  )
+  groups.push(
+    pg(
+      "batch-64x64",
+      4096,
+      64,
+      impls,
+      unit="GiB/s",
+      bytes=4096,
+      show=true,
+      title="SHA3-256 batch hash_many of 64 messages x 64 bytes = 4096 total bytes",
+    ),
+  )
+  groups.push(
+    pg(
+      "batch-256x64",
+      16384,
+      256,
+      impls,
+      unit="GiB/s",
+      bytes=16384,
+      show=false,
+      title="SHA3-256 batch hash_many of 256 messages x 64 bytes = 16384 total bytes",
+    ),
+  )
+  groups.push(
+    pg(
+      "batch-64x1k",
+      65536,
+      64,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=true,
+      title="SHA3-256 batch hash_many of 64 messages x 1024 bytes = 65536 total bytes",
+    ),
+  )
+  groups.push(
+    pg(
+      "stream-64k",
+      65536,
+      4096,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=false,
+      title="SHA3-256 streaming on 65536 bytes in 4096-byte writes",
+    ),
+  )
+  groups.push(
+    pg(
+      "stream-1m",
+      1048576,
+      16384,
+      impls,
+      unit="GiB/s",
+      bytes=1048576,
+      show=true,
+      title="SHA3-256 streaming on 1048576 bytes in 16384-byte writes",
+    ),
+  )
+  {
+    dir: "sha3",
+    title: "SHA3-256 and batch hashing benchmarks (XKCP Keccak-f[1600] SIMD port)",
+    case_count: 36,
+    upstream: {
+      "package": "XKCP",
+      "version": "git 79847d2 (KeccakP-1600-times2 SIMD128)",
+      "repository": "https://github.com/XKCP/XKCP",
+      "path_in_vcs": "lib/low/KeccakP-1600-times2/SIMD128",
+      "revision": "79847d2922fff4470ca640dfa9de4fd9ea8be43a",
+      "license": "CC0-1.0",
+      "scope": "FIPS 202 SHA3-256 only (rate 136 bytes, domain byte 0x06) one-shot, batch hash_many, and streaming using KeccakP-1600-times2 SIMD128 dual permutation and KeccakP-1600 ref-64bits scalar permutation (CC0 files); no SHAKE/cSHAKE/legacy Keccak",
+      "timed": false,
+    },
+    comparisons: [
+      {
+        "label": "core",
+        "package": "moonbitlang/core/crypto/sha3",
+        "version": "bundled with recorded moonc",
+        "license": "Apache-2.0",
+        "api": "sum256(BytesView) on hash-*, Sha3::new256()/update/finish() (finish uses finish_copy so non-consuming) on stream-*, and sum256 per element into a fresh Array[Bytes] on batch-*",
+      },
+    ],
+    size_meaning: "input view byte length for hash-* cases, total byte count across all messages in the batch (equal to message_count times per-message byte length) for batch-* cases, and total byte count across pre-sliced write chunks for stream-* cases",
+    param_meaning: "input view byte offset in backing Bytes (0 or 1) for hash-* cases; number of messages N in the batch (16, 64, or 256, each of byte length size / N) for batch-* cases; pre-sliced write chunk byte size (4096 or 16384) for stream-* cases",
+    method_text: "Ports **FIPS 202 SHA3-256** (rate 136 bytes, capacity 512 bits, domain byte `0x06`, 24 rounds of `Keccak-f[1600]`) after XKCP (`KeccakP-1600-times2/SIMD128` dual-instance permutation and `KeccakP-1600` `ref-64bits` scalar permutation, CC0 files). Public `hash` returns 32-byte SHA3-256 digests, `hash_many` hashes an `Array[BytesView]` of independent messages using paired dual-lane `times2` `V128` permutations on the shared full-block phase on `native`/`wasm` when `simd=true` (scalar remainder and scalar fallback on `simd=false` or `wasm-gc`/`js`), and `Hasher` is a streaming sponge with non-consuming `digest()`. Labels are `own-scalar` (`simd=false`), `own-simd` (`simd=true`), and `core` (bundled `moonbitlang/core/crypto/sha3`: `sum256` one-shot, `Sha3::new256()`/`update`/`finish` streaming where core `finish` uses `finish_copy` so non-consuming, and a `sum256` loop into a fresh `Array[Bytes]` for `batch-*`). `batch-*` compares fresh output arrays and fresh per-message digest allocations symmetrically inside timing (`<size>` total input bytes, `<param>` message count `N`, fixed message length `size / N` per batch case); `<param>` is view byte offset for `hash-*` and chunk byte size for `stream-*`. Hash and stream expected values are verified outside timing against offline Python `hashlib.sha3_256` digests.",
+    bottleneck_text: "Initial qualitative notes (measured CI ratios and verified root causes are recorded after the CI snapshot run): sponge absorb in a single stream is serial (`hash` and `stream-*` permute chained states), whereas `hash_many` pairs two independent messages so `times2` dual permutations can update two states per `V128` instruction on the shared full-block phase. Batch cases with equal fixed message lengths maximize shared lockstep permutations, while short messages (`batch-small`, `hash-empty`) pay packing and setup costs and `batch` comparisons also reflect core's per-message `sum256` loop adapter allocation behavior. On `wasm-gc`/`js` `simd=true` runs scalar path for `hash_many` by dispatch policy (measured ratios and causes filled from CI snapshot).",
     groups,
   }
 }

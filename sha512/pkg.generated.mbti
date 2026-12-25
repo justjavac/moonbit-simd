@@ -1,0 +1,19 @@
+// Generated file, DON'T EDIT IT
+package "justjavac/sha512"
+
+// Values
+pub fn hash(BytesView, simd? : Bool) -> Bytes
+
+// Errors
+
+// Types and methods
+type Hasher
+pub fn Hasher::copy(Self) -> Self
+pub fn Hasher::digest(Self) -> Bytes
+pub fn Hasher::new(simd? : Bool) -> Self
+pub fn Hasher::reset(Self) -> Unit
+pub fn Hasher::write(Self, BytesView) -> Unit
+
+// Type aliases
+
+// Traits

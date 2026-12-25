@@ -65,4 +65,10 @@ import {
   "gaato/codec@0.1.2",
   "gaato/codec_bytes@0.1.3",
   "moonbitstack/moonvar@0.4.0",
+  "justjavac/snappy@0.1.0",
+  "justjavac/poly1305@0.1.0",
+  "justjavac/aes@0.1.0",
+  "justjavac/sha512@0.1.0",
+  "justjavac/sha3@0.1.0",
+  "gaato/snappy@0.1.1",
 }

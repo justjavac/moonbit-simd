@@ -1,0 +1,30 @@
+// Generated file, DON'T EDIT IT
+package "justjavac/snappy"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn compress(BytesView, simd? : Bool) -> Bytes
+
+pub fn compress_bound(Int32) -> Int32
+
+pub fn decompress(BytesView, max_output~ : Int32, expected_size? : Int32, simd? : Bool) -> Bytes raise SnappyError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror SnappyError {
+  Truncated(offset~ : Int32)
+  Corrupt(offset~ : Int32)
+  OutputOverflow(limit~ : Int32)
+  LengthMismatch(expected~ : Int32, actual~ : Int32)
+}
+pub fn SnappyError::to_string(Self) -> String
+pub impl Show for SnappyError
+
+// Types and methods
+
+// Type aliases
+
+// Traits

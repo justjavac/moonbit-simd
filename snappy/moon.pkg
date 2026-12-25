@@ -1,0 +1,22 @@
+import {
+  "moonbitlang/core/simd",
+}
+
+import {
+  "moonbitlang/core/crypto/sha256" @core_sha256,
+} for "test"
+
+options(
+  "allow-experimental-packages": [ "moonbitlang/core/simd" ],
+  targets: {
+    "decode_simd.mbt": [ "native", "wasm" ],
+    "decode_gc.mbt": [ "wasm-gc" ],
+    "decode_js.mbt": [ "js" ],
+    "dispatch_simd.mbt": [ "native", "wasm" ],
+    "dispatch_scalar.mbt": [ "wasm-gc", "js" ],
+  },
+)
+
+// SIMD imports are experimental and unused on scalar-only backends.
+
+warnings = "-alert_experimental-unused_package"

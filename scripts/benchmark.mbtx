@@ -1862,7 +1862,8 @@ fn wc_inventory_self_test() -> Unit raise {
 ///|
 let port_module_dirs : Array[String] = [
   "hex", "xxhash", "blake3", "chacha20", "csv", "simsort", "levenshtein", "jsonscan",
-  "transcode", "hashbrown", "lz4", "blake2", "sha256", "adler32", "varint",
+  "transcode", "hashbrown", "lz4", "blake2", "sha256", "adler32", "varint", "snappy",
+  "poly1305", "aes", "sha512", "sha3",
 ]
 
 ///|
@@ -1888,6 +1889,11 @@ fn port_reverse_env(dir : String) -> String raise {
     "sha256" => "SHA256_BENCHMARK_REVERSE"
     "adler32" => "ADLER32_BENCHMARK_REVERSE"
     "varint" => "VARINT_BENCHMARK_REVERSE"
+    "snappy" => "SNAPPY_BENCHMARK_REVERSE"
+    "poly1305" => "POLY1305_BENCHMARK_REVERSE"
+    "aes" => "AES_BENCHMARK_REVERSE"
+    "sha512" => "SHA512_BENCHMARK_REVERSE"
+    "sha3" => "SHA3_BENCHMARK_REVERSE"
     other => fail("Unknown port module for reverse env: \{other}")
   }
 }
@@ -1910,6 +1916,11 @@ fn port_expected_count(dir : String) -> Int32 raise {
     "sha256" => 45
     "adler32" => 36
     "varint" => 72
+    "snappy" => 36
+    "poly1305" => 36
+    "aes" => 36
+    "sha512" => 36
+    "sha3" => 36
     other => fail("Unknown port module count: \{other}")
   }
 }
@@ -2803,6 +2814,363 @@ fn port_inventory(dir : String) -> Map[String, Json] raise {
         "param_meaning": "enc-one: value variant seed (0 or 1) with size=canonical LEB128 byte length; dec-one: input view byte length=size and at byte offset=param; enc-seq/dec-seq: value distribution code (0=tiny 0..255, 1=mixed 1..10B u64, 2=32-bit u32 range) with size=value count",
       })
     }
+    "snappy" => {
+      let impls = ["own-scalar", "own-simd", "gaato"]
+      add_case("c-ascii-4k", impls, 4096, 0, {
+        "uncompressed_bytes": 4096,
+        "view_offset": 0,
+        "kind": "compress",
+      })
+      add_case("c-text-64k", impls, 65536, 0, {
+        "uncompressed_bytes": 65536,
+        "view_offset": 0,
+        "kind": "compress",
+      })
+      add_case("c-zero-64k", impls, 65536, 0, {
+        "uncompressed_bytes": 65536,
+        "view_offset": 0,
+        "kind": "compress",
+      })
+      add_case("c-random-64k", impls, 65536, 0, {
+        "uncompressed_bytes": 65536,
+        "view_offset": 0,
+        "kind": "compress",
+      })
+      add_case("c-repeat-1m", impls, 1048576, 0, {
+        "uncompressed_bytes": 1048576,
+        "view_offset": 0,
+        "kind": "compress",
+      })
+      add_case("c-offset-1", impls, 32768, 1, {
+        "uncompressed_bytes": 32768,
+        "view_offset": 1,
+        "kind": "compress",
+      })
+      add_case("d-ascii-4k", impls, 4096, 0, {
+        "uncompressed_bytes": 4096,
+        "view_offset": 0,
+        "kind": "decompress",
+      })
+      add_case("d-text-64k", impls, 65536, 0, {
+        "uncompressed_bytes": 65536,
+        "view_offset": 0,
+        "kind": "decompress",
+      })
+      add_case("d-zero-64k", impls, 65536, 1, {
+        "uncompressed_bytes": 65536,
+        "view_offset": 1,
+        "kind": "decompress",
+      })
+      add_case("d-random-64k", impls, 65536, 0, {
+        "uncompressed_bytes": 65536,
+        "view_offset": 0,
+        "kind": "decompress",
+      })
+      add_case("d-repeat-1m", impls, 1048576, 0, {
+        "uncompressed_bytes": 1048576,
+        "view_offset": 0,
+        "kind": "decompress",
+      })
+      add_case("d-short-32", impls, 32, 0, {
+        "uncompressed_bytes": 32,
+        "view_offset": 0,
+        "kind": "decompress",
+      })
+    }
+    "poly1305" => {
+      let impls = ["own-scalar", "own-simd", "mooncrypt"]
+      add_case("mac-empty", impls, 0, 0, {
+        "input_bytes": 0,
+        "view_offset": 0,
+        "key_bytes": 32,
+        "kind": "mac",
+      })
+      add_case("mac-64", impls, 64, 0, {
+        "input_bytes": 64,
+        "view_offset": 0,
+        "key_bytes": 32,
+        "kind": "mac",
+      })
+      add_case("mac-1k", impls, 1024, 0, {
+        "input_bytes": 1024,
+        "view_offset": 0,
+        "key_bytes": 32,
+        "kind": "mac",
+      })
+      add_case("mac-4k", impls, 4096, 0, {
+        "input_bytes": 4096,
+        "view_offset": 0,
+        "key_bytes": 32,
+        "kind": "mac",
+      })
+      add_case("mac-4k-off1", impls, 4096, 1, {
+        "input_bytes": 4096,
+        "view_offset": 1,
+        "key_bytes": 32,
+        "kind": "mac",
+      })
+      add_case("mac-64k", impls, 65536, 0, {
+        "input_bytes": 65536,
+        "view_offset": 0,
+        "key_bytes": 32,
+        "kind": "mac",
+      })
+      add_case("mac-1m", impls, 1048576, 0, {
+        "input_bytes": 1048576,
+        "view_offset": 0,
+        "key_bytes": 32,
+        "kind": "mac",
+      })
+      add_case("stream-64k", impls, 65536, 1024, {
+        "input_bytes": 65536,
+        "chunk_bytes": 1024,
+        "key_bytes": 32,
+        "kind": "stream",
+      })
+      add_case("stream-64k", impls, 65536, 4096, {
+        "input_bytes": 65536,
+        "chunk_bytes": 4096,
+        "key_bytes": 32,
+        "kind": "stream",
+      })
+      add_case("stream-1m", impls, 1048576, 16384, {
+        "input_bytes": 1048576,
+        "chunk_bytes": 16384,
+        "key_bytes": 32,
+        "kind": "stream",
+      })
+      add_case("stream-small-chunks", impls, 65536, 64, {
+        "input_bytes": 65536,
+        "chunk_bytes": 64,
+        "key_bytes": 32,
+        "kind": "stream",
+      })
+      add_case("stream-unaligned-chunks", impls, 65535, 65, {
+        "input_bytes": 65535,
+        "chunk_bytes": 65,
+        "key_bytes": 32,
+        "kind": "stream",
+      })
+    }
+    "aes" => {
+      let impls = ["own-scalar", "own-simd", "mooncrypt"]
+      add_case("ecb128-enc-64", impls, 64, 0, {
+        "input_bytes": 64,
+        "view_offset": 0,
+        "key_bits": 128,
+        "kind": "ecb-enc",
+      })
+      add_case("ecb128-enc-64k", impls, 65536, 0, {
+        "input_bytes": 65536,
+        "view_offset": 0,
+        "key_bits": 128,
+        "kind": "ecb-enc",
+      })
+      add_case("ecb128-enc-1m", impls, 1048576, 0, {
+        "input_bytes": 1048576,
+        "view_offset": 0,
+        "key_bits": 128,
+        "kind": "ecb-enc",
+      })
+      add_case("ecb128-enc-4k-off1", impls, 4096, 1, {
+        "input_bytes": 4096,
+        "view_offset": 1,
+        "key_bits": 128,
+        "kind": "ecb-enc",
+      })
+      add_case("ecb128-dec-64k", impls, 65536, 0, {
+        "input_bytes": 65536,
+        "view_offset": 0,
+        "key_bits": 128,
+        "kind": "ecb-dec",
+      })
+      add_case("ecb128-dec-1m", impls, 1048576, 0, {
+        "input_bytes": 1048576,
+        "view_offset": 0,
+        "key_bits": 128,
+        "kind": "ecb-dec",
+      })
+      add_case("ecb256-enc-64k", impls, 65536, 0, {
+        "input_bytes": 65536,
+        "view_offset": 0,
+        "key_bits": 256,
+        "kind": "ecb-enc",
+      })
+      add_case("ecb256-enc-1m", impls, 1048576, 0, {
+        "input_bytes": 1048576,
+        "view_offset": 0,
+        "key_bits": 256,
+        "kind": "ecb-enc",
+      })
+      add_case("ctr128-4k", impls, 4096, 0, {
+        "input_bytes": 4096,
+        "view_offset": 0,
+        "key_bits": 128,
+        "kind": "ctr",
+      })
+      add_case("ctr128-64k-off1", impls, 65536, 1, {
+        "input_bytes": 65536,
+        "view_offset": 1,
+        "key_bits": 128,
+        "kind": "ctr",
+      })
+      add_case("ctr256-1m", impls, 1048576, 0, {
+        "input_bytes": 1048576,
+        "view_offset": 0,
+        "key_bits": 256,
+        "kind": "ctr",
+      })
+      add_case("ctr128-partial", impls, 65537, 0, {
+        "input_bytes": 65537,
+        "view_offset": 0,
+        "key_bits": 128,
+        "kind": "ctr",
+      })
+    }
+    "sha512" => {
+      let impls = ["own-scalar", "own-simd", "mooncrypt"]
+      add_case("hash-empty", impls, 0, 0, {
+        "input_bytes": 0,
+        "view_offset": 0,
+        "chunk_bytes": 0,
+        "kind": "hash",
+      })
+      add_case("hash-128", impls, 128, 0, {
+        "input_bytes": 128,
+        "view_offset": 0,
+        "chunk_bytes": 0,
+        "kind": "hash",
+      })
+      add_case("hash-1k", impls, 1024, 0, {
+        "input_bytes": 1024,
+        "view_offset": 0,
+        "chunk_bytes": 0,
+        "kind": "hash",
+      })
+      add_case("hash-1k-off1", impls, 1024, 1, {
+        "input_bytes": 1024,
+        "view_offset": 1,
+        "chunk_bytes": 0,
+        "kind": "hash",
+      })
+      add_case("hash-64k", impls, 65536, 0, {
+        "input_bytes": 65536,
+        "view_offset": 0,
+        "chunk_bytes": 0,
+        "kind": "hash",
+      })
+      add_case("hash-64k-off1", impls, 65536, 1, {
+        "input_bytes": 65536,
+        "view_offset": 1,
+        "chunk_bytes": 0,
+        "kind": "hash",
+      })
+      add_case("hash-1m", impls, 1048576, 0, {
+        "input_bytes": 1048576,
+        "view_offset": 0,
+        "chunk_bytes": 0,
+        "kind": "hash",
+      })
+      add_case("hash-1m-off1", impls, 1048576, 1, {
+        "input_bytes": 1048576,
+        "view_offset": 1,
+        "chunk_bytes": 0,
+        "kind": "hash",
+      })
+      add_case("stream-64k", impls, 65536, 1024, {
+        "input_bytes": 65536,
+        "view_offset": 0,
+        "chunk_bytes": 1024,
+        "kind": "stream",
+      })
+      add_case("stream-64k", impls, 65536, 4096, {
+        "input_bytes": 65536,
+        "view_offset": 0,
+        "chunk_bytes": 4096,
+        "kind": "stream",
+      })
+      add_case("stream-1m", impls, 1048576, 16384, {
+        "input_bytes": 1048576,
+        "view_offset": 0,
+        "chunk_bytes": 16384,
+        "kind": "stream",
+      })
+      add_case("stream-small-chunks", impls, 65536, 128, {
+        "input_bytes": 65536,
+        "view_offset": 0,
+        "chunk_bytes": 128,
+        "kind": "stream",
+      })
+    }
+    "sha3" => {
+      let impls = ["own-scalar", "own-simd", "core"]
+      add_case("hash-empty", impls, 0, 0, {
+        "input_bytes": 0,
+        "view_offset": 0,
+        "kind": "hash",
+      })
+      add_case("hash-64", impls, 64, 0, {
+        "input_bytes": 64,
+        "view_offset": 0,
+        "kind": "hash",
+      })
+      add_case("hash-1k", impls, 1024, 0, {
+        "input_bytes": 1024,
+        "view_offset": 0,
+        "kind": "hash",
+      })
+      add_case("hash-1k-off1", impls, 1024, 1, {
+        "input_bytes": 1024,
+        "view_offset": 1,
+        "kind": "hash",
+      })
+      add_case("hash-64k", impls, 65536, 0, {
+        "input_bytes": 65536,
+        "view_offset": 0,
+        "kind": "hash",
+      })
+      add_case("hash-1m", impls, 1048576, 0, {
+        "input_bytes": 1048576,
+        "view_offset": 0,
+        "kind": "hash",
+      })
+      add_case("batch-small", impls, 512, 16, {
+        "total_input_bytes": 512,
+        "message_count": 16,
+        "message_bytes": 32,
+        "kind": "batch",
+      })
+      add_case("batch-64x64", impls, 4096, 64, {
+        "total_input_bytes": 4096,
+        "message_count": 64,
+        "message_bytes": 64,
+        "kind": "batch",
+      })
+      add_case("batch-256x64", impls, 16384, 256, {
+        "total_input_bytes": 16384,
+        "message_count": 256,
+        "message_bytes": 64,
+        "kind": "batch",
+      })
+      add_case("batch-64x1k", impls, 65536, 64, {
+        "total_input_bytes": 65536,
+        "message_count": 64,
+        "message_bytes": 1024,
+        "kind": "batch",
+      })
+      add_case("stream-64k", impls, 65536, 4096, {
+        "input_bytes": 65536,
+        "view_offset": 0,
+        "chunk_bytes": 4096,
+        "kind": "stream",
+      })
+      add_case("stream-1m", impls, 1048576, 16384, {
+        "input_bytes": 1048576,
+        "view_offset": 0,
+        "chunk_bytes": 16384,
+        "kind": "stream",
+      })
+    }
     other => fail("Unknown port inventory: \{other}")
   }
   cases
@@ -3057,6 +3425,57 @@ fn port_comparison_deps(dir : String, _toolchain : String) -> Json raise {
           "api": "encode(UInt64) on enc-one, decode(BytesView, at=param) on dec-one, Buffer()+write loop then to_bytes() on enc-seq (fresh Buffer per timed call), and loop of decode(BytesView, at=offset) into fresh Array[UInt64] on dec-seq",
         },
       ]
+    "snappy" =>
+      [
+        {
+          "label": "gaato",
+          "package": "gaato/snappy",
+          "version": "0.1.1",
+          "license": "Apache-2.0",
+          "api": "compress_raw(BytesView) on c-* and decompress_raw(BytesView, max_output=size) on d-* raw Snappy format (not framing), on identical borrowed BytesView slices at the specified view offsets with no timed input conversion",
+        },
+      ]
+    "poly1305" =>
+      [
+        {
+          "label": "mooncrypt",
+          "package": "moonbitstack/mooncrypt/mac/poly1305",
+          "version": "0.5.2",
+          "license": "Apache-2.0",
+          "api": "mac(key, msg) on mac-* and fresh Poly1305::new(key)/write/finish() once per timed callback on stream-* (mooncrypt finish is one-time consuming; all labels construct a fresh instance per timed stream call with a shared 32-byte key)",
+        },
+      ]
+    "aes" =>
+      [
+        {
+          "label": "mooncrypt",
+          "package": "moonbitstack/mooncrypt/cipher/aes",
+          "companion_package": "moonbitstack/mooncrypt/cipher/mode",
+          "version": "0.5.2",
+          "license": "Apache-2.0",
+          "api": "prebuilt Cipher::new(key) outside timing for ecb-* with encrypt_blocks(view)/decrypt_blocks(view) inside timer; fresh Ctr::new(cipher, iv)/apply(view) inside timer on ctr-* (mirrors stateless ctr_xor(iv, view) local counter initialization per call)",
+        },
+      ]
+    "sha512" =>
+      [
+        {
+          "label": "mooncrypt",
+          "package": "moonbitstack/mooncrypt/hash/sha2",
+          "version": "0.5.2",
+          "license": "Apache-2.0",
+          "api": "hash(BytesView, kind=Sha512) on hash-* and Hasher::new(kind=Sha512)/write/finish() on stream-* (kind explicitly Sha512 on every call, fresh hasher per timed callback, non-consuming finish)",
+        },
+      ]
+    "sha3" =>
+      [
+        {
+          "label": "core",
+          "package": "moonbitlang/core/crypto/sha3",
+          "version": "bundled with recorded moonc",
+          "license": "Apache-2.0",
+          "api": "sum256(BytesView) on hash-*, Sha3::new256()/update/finish() (finish uses finish_copy so non-consuming) on stream-*, and sum256 per element into a fresh Array[Bytes] on batch-*",
+        },
+      ]
     other => fail("Unknown port comparison deps: \{other}")
   }
 }
@@ -3214,6 +3633,61 @@ fn port_upstream(dir : String) -> Json raise {
         "scope": "Unsigned LEB128 (u64) scalar codec and SIMD bulk framing; BMI2 pdep/pext hardware feature path excluded; upstream dual MIT OR Apache-2.0, MIT selected",
         "timed": false,
       }
+    "snappy" =>
+      {
+        "package": "snappy",
+        "version": "1.2.2",
+        "repository": "https://github.com/google/snappy",
+        "path_in_vcs": ".",
+        "revision": "6af9287fbdb913f0794d0148c6aa43b58e63c8e3",
+        "license": "BSD-3-Clause",
+        "scope": "Snappy raw block format (varint uncompressed length preamble plus literal/copy elements), not the framing format with stream identifier and CRC32C checksums",
+        "timed": false,
+      }
+    "poly1305" =>
+      {
+        "package": "poly1305",
+        "version": "0.9.1",
+        "repository": "https://github.com/RustCrypto/universal-hashes",
+        "path_in_vcs": "poly1305",
+        "revision": "eeae3f3ca8ec0000ff1d8c463357d6f1ed134f85",
+        "license": "MIT",
+        "scope": "Poly1305 one-time MAC (32-byte key, 16-byte tag), one-shot and streaming state; parallel-lane polynomial lineage from RustCrypto backend/simd.rs and limb arithmetic; upstream dual MIT OR Apache-2.0, MIT selected",
+        "timed": false,
+      }
+    "aes" =>
+      {
+        "package": "aes",
+        "version": "0.9.4",
+        "repository": "https://github.com/RustCrypto/block-ciphers",
+        "path_in_vcs": "aes",
+        "revision": "f57bf6f1b94f67350def429296b7e0d47d386507",
+        "license": "MIT",
+        "scope": "Software fixsliced bitsliced AES-128/192/256 raw block encryption/decryption and stateless AES-CTR with full-width big-endian counter (no hardware AES-NI path); upstream dual MIT OR Apache-2.0, MIT selected",
+        "timed": false,
+      }
+    "sha512" =>
+      {
+        "package": "sha2",
+        "version": "0.11.3",
+        "repository": "https://github.com/RustCrypto/hashes",
+        "path_in_vcs": "sha2",
+        "revision": "7e226b747492b69c28aeab39036ac2e0478aebe3",
+        "license": "MIT",
+        "scope": "SHA-512 only (no SHA-384, SHA-512/224, SHA-512/256 and no SHA-NI hardware path); software V128 schedule port from wasm32_simd128.rs; upstream dual MIT OR Apache-2.0, MIT selected",
+        "timed": false,
+      }
+    "sha3" =>
+      {
+        "package": "XKCP",
+        "version": "git 79847d2 (KeccakP-1600-times2 SIMD128)",
+        "repository": "https://github.com/XKCP/XKCP",
+        "path_in_vcs": "lib/low/KeccakP-1600-times2/SIMD128",
+        "revision": "79847d2922fff4470ca640dfa9de4fd9ea8be43a",
+        "license": "CC0-1.0",
+        "scope": "FIPS 202 SHA3-256 only (rate 136 bytes, domain byte 0x06) one-shot, batch hash_many, and streaming using KeccakP-1600-times2 SIMD128 dual permutation and KeccakP-1600 ref-64bits scalar permutation (CC0 files); no SHAKE/cSHAKE/legacy Keccak",
+        "timed": false,
+      }
     other => fail("Unknown port upstream: \{other}")
   }
 }
@@ -3320,6 +3794,41 @@ fn port_workload_metadata(dir : String, reversed : Bool) -> Json raise {
         "value variant seed (0 or 1, selecting 1/4 or 3/4 of the canonical length range) for enc-one; decode at byte offset (0 or 1) inside the view for dec-one; value distribution code (0 = tiny 0..255, 1 = mixed 1..10-byte u64, 2 = 32-bit range u32 values) for enc-seq and dec-seq",
         "Single encode_u64 allocating fresh Bytes or decode_u64 returning (UInt64, Int); bulk encode allocating fresh output Bytes (ours via exact-size two-pass FixedArray, moonvar via fresh core Buffer plus @mv.write per element then to_bytes()); bulk decode allocating fresh Array[UInt64] (ours directly, moonvar via Array::make(n, 0UL) and loop of @mv.decode with running at offset); all results kept via bench.keep",
         "allocation_and_overlong_notes", "enc-one allocates fresh Bytes per call in all three labels (ours exact-size FixedArray reinterpret vs moonvar encode). enc-seq moonvar adapter uses core Buffer write per element plus to_bytes(), which copies the accumulated buffer into fresh Bytes, whereas ours computes exact length in pass 1 and writes once into one FixedArray in pass 2 (fewer intermediate buffer growth copies; documented adapter cost). dec-seq allocates fresh Array[UInt64] inside timing in all three labels. Benchmarks use canonical encodings only; for malformed/overflowing 10th octets our decode_u64 raises Overflow while moonvar may truncate bits (tested separately outside timed cases).",
+      )
+    "snappy" =>
+      (
+        "uncompressed payload byte length view.length() (for both c-* compress input view length and d-* decompress original uncompressed byte count; GiB/s throughput uses uncompressed bytes on every case)",
+        "input view byte offset in backing Bytes for c-* compress cases (0 or 1); compressed view byte offset in backing Bytes for d-* decompress cases (1 for d-zero-64k, 0 otherwise)",
+        "Fresh Snappy raw block compression returning newly allocated compressed Bytes (bound buffer allocation included) or bounded safe decompression allocating exact-size output storage and returning exact-length Bytes, plus Bench keep on result; identical borrowed BytesView slices passed directly with no timed to_owned conversion",
+        "gaato_raw_format_adaptation", "Raw Snappy block format only (varint length preamble plus elements; no framing stream identifier header or CRC32C frame checksums). gaato exposes the same raw format via compress_raw/decompress_raw with max_output passed as size (uncompressed byte count). d-* cases all decode one shared compressed stream prepared once outside timing by our scalar compressor and cross-verified against gaato in verify() outside timing.",
+      )
+    "poly1305" =>
+      (
+        "input view byte length for one-shot mac-* cases and total byte count across all pre-sliced write chunks (including the final short chunk) for stream-* cases",
+        "input view byte offset in backing Bytes (0 or 1) for mac-* cases; target write chunk byte size (1024, 4096, 16384, 64, or 65  -  for stream-unaligned-chunks 65535-byte total gives 1008 full 65-byte chunks plus a final 15-byte chunk) for stream-* cases",
+        "mac-* calls mac(key, view, simd=...) or mooncrypt mac(key, view) returning fresh 16-byte tag Bytes; stream-* calls construct a fresh Poly1305 state per timed callback for all labels, write pre-sliced chunks, and compute one final tag (.digest() non-consuming local copy for ours, .finish() one-time consuming for mooncrypt on the fresh instance) and keep result via Bench keep",
+        "one_time_finish_adaptation", "All keys are 32 bytes (fixed prebuilt key shared by all three labels). mooncrypt Poly1305::finish() is documented one-time consuming (mutates state and cannot be called twice for the same tag), whereas our digest() is non-consuming on local copies; therefore stream-* timed callbacks create a fresh Poly1305 object for all three labels, write all pre-sliced chunks, and call finalization exactly once, keeping per-call setup, chunk loop, and tag computation inside timing symmetrically.",
+      )
+    "aes" =>
+      (
+        "input view byte length processed per call (plaintext or ciphertext bytes for ECB, input/output bytes XORed for CTR; 64, 4096, 65536, 65537, 1048576)",
+        "input view byte offset in backing Bytes (0 or 1 for aligned/unaligned view variants; 0 otherwise)",
+        "ecb-* calls encrypt_blocks(view)/decrypt_blocks(view) on prebuilt Cipher objects (key expansion and mooncrypt bitsliced key setup outside timer for all labels) returning fresh exact-length Bytes inside timer; ctr-* calls stateless ctr_xor(iv, view) on ours (local counter init inside method inside timer) or fresh Ctr::new(mc_cipher, iv) plus apply(view) on mooncrypt (Ctr counter setup inside timer), keeping results via Bench keep",
+        "ecb_and_ctr_construction_symmetry", "Cipher round-key expansion runs outside timing on prebuilt Cipher objects for all labels on ecb-* and ctr-*. Raw ECB encrypt_blocks/decrypt_blocks operate on full 16-byte multiples with no padding and allocate fresh Bytes per call in both libraries. For ctr-* our ctr_xor is stateless and initializes its local counter block from iv inside the timed method call, while mooncrypt's stateful Ctr::apply advances its stored counter so mooncrypt constructs a fresh Ctr::new(mc_cipher, iv) inside each timed callback (allocating its counter/stream buffers inside timer). ctr128-partial uses 65537 bytes (not a 16-byte multiple) to exercise partial-tail keystream XOR.",
+      )
+    "sha512" =>
+      (
+        "input view byte length for one-shot hash-* cases and total byte count across all pre-sliced write chunks for stream-* cases",
+        "input view byte offset in backing Bytes (0 or 1) for hash-* cases; pre-sliced write chunk byte size (1024, 4096, 16384, or 128) for stream-* cases",
+        "hash-* one-shot hash() allocating fresh 64-byte Bytes (hash-empty and hash-128 reported in ns per call; other sizes in GiB/s), or stream-* fresh Hasher::new construction per timed callback plus write() over pre-sliced chunks and non-consuming digest()/finish() producing fresh digest Bytes, all kept via Bench keep",
+        "sha512_kind_and_small_units", "mooncrypt hash and Hasher::new default kind is Sha256, so the adapter passes kind=Sha512 explicitly on every mooncrypt call (verified equal to Python hashlib.sha512 and our hash in verify/tests). hash-empty (0 B) and hash-128 (single 128-byte block) are reported in ns because throughput on 0 bytes is undefined and 128 B is latency-dominated; all other cases use GiB/s. No CPU SHA-NI instructions are used by either implementation.",
+      )
+    "sha3" =>
+      (
+        "input view byte length for hash-* cases, total byte count across all messages in the batch (equal to message_count times per-message byte length) for batch-* cases, and total byte count across pre-sliced write chunks for stream-* cases",
+        "input view byte offset in backing Bytes (0 or 1) for hash-* cases; number of messages N in the batch (16, 64, or 256, each of byte length size / N) for batch-* cases; pre-sliced write chunk byte size (4096 or 16384) for stream-* cases",
+        "hash-* one-shot hash() or core sum256() returning fresh 32-byte Bytes; batch-* hash_many(views) allocating fresh Array[Bytes] and per-message digest Bytes vs core adapter allocating fresh Array[Bytes] and calling core sum256 per view; stream-* fresh Hasher::new / core Sha3::new256 per timed callback plus write over pre-sliced chunks and non-consuming digest()/finish(); all results kept via Bench keep",
+        "core_and_batch_adaptation", "Comparison label core uses bundled moonbitlang/core/crypto/sha3 (compiled in this package as @core_sha3 to avoid alias collision with our own package). hash-* compares one-shot hash vs core sum256 on the same borrowed BytesView. batch-* compares our hash_many returning fresh Array[Bytes] against a core adapter allocating a fresh Array[Bytes] and calling core sum256 per message view inside timing (core has no dual-message SIMD batch API, so batch cases compare public batch-facing APIs with equal output allocations; document per-message loop cost). stream-* compares fresh streaming hashers with non-consuming finalization (verified finish_copy in core).",
       )
     other => fail("Unknown port workload metadata: \{other}")
   }

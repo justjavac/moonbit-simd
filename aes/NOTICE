@@ -1,0 +1,55 @@
+AES
+Package: aes (crates.io package "aes", aes in the repository)
+Version: 0.9.4
+Repository: https://github.com/RustCrypto/block-ciphers
+path_in_vcs: aes
+Revision: f57bf6f1b94f67350def429296b7e0d47d386507
+Upstream license expression: MIT OR Apache-2.0
+Chosen upstream license for adapted portions: MIT (full text in LICENSE-MIT)
+Original MoonBit contributions: MIT (see LICENSE)
+
+This MoonBit module adapts upstream AES code and algorithms from the software
+fixsliced backend (`aes/src/backends/fixslice/` and related module files):
+
+- aes/src/backends/fixslice/word.rs: `Word` bit-plane abstraction and layout;
+  `bitslice`, `inv_bitslice`, and `bitslice_swaps` delta-swap network; `u16` and
+  `u32` `Word` constants and `double_bits_16_to_32` / `quad_bits_16_to_64` SWAR
+  helpers; `u64` `Word` plane width and rotation-distance layout adapted to
+  `V128` `i64x2` lanes. Ported in `aes/key_schedule.mbt`, `aes/scalar.mbt`, and
+  `aes/simd.mbt`.
+- aes/src/backends/fixslice/sbox.rs: Boyar-Peralta-Calik bitsliced S-box and
+  inverse S-box Boolean circuits (`sub_bytes`, `inv_sub_bytes`) and
+  `sub_bytes_nots` deferred NOT masks (four NOTs moved into the key schedule).
+  Upstream circuit reference: Boyar, Peralta, and Calik (SLP_AES_113 circuit,
+  http://www.cs.yale.edu/homes/peralta/CircuitStuff/SLP_AES_113.txt). Ported in
+  `aes/key_schedule.mbt`, `aes/scalar.mbt`, and `aes/simd.mbt`.
+- aes/src/backends/fixslice/mix_columns.rs and utils.rs: fixsliced
+  `mix_columns_0/1/2/3`, `inv_mix_columns_0/1/2/3` rotations and masks (based on
+  Kasper-Schwabe fixsliced MixColumns), `delta_swap_1`/`delta_swap_2`,
+  `shift_rows_2` and inverse ShiftRows helpers, `xor_columns`, `memshift32`,
+  `add_round_key`, and `add_round_constant_bit`. Ported in
+  `aes/key_schedule.mbt`, `aes/scalar.mbt`, and `aes/simd.mbt`.
+- aes/src/backends/fixslice/aes128.rs, aes192.rs, aes256.rs and mod.rs:
+  `MinWord = u16` key expansion schedules (`key_schedule` for AES-128/192/256)
+  and non-compact (`not(aes_backend_soft = "compact")`) fully fixsliced
+  `encrypt`/`decrypt` round structure (ShiftRows folded into `mix_columns` and
+  round-key pre-shifts; `shift_rows_2` placement before final `sub_bytes` for
+  AES-128/256). Upstream fixslicing original C author: Alexandre Adomnicai,
+  Nanyang Technological University (eprint.iacr.org/2020/1123.pdf; originally MIT,
+  relicensed Apache-2.0+MIT with permission per upstream `mod.rs`). Ported in
+  `aes/key_schedule.mbt`, `aes/scalar.mbt`, and `aes/simd.mbt`.
+- aes/tests/data/aes128.blb, aes192.blb, aes256.blb and tests/hazmat.rs, plus NIST
+  FIPS-197 and SP 800-38A standard known-answer vectors: known-answer and
+  round-function test vectors embedded programmatically in `aes/vectors_test.mbt`
+  (NESSIE test vectors per upstream `tests/mod.rs`; standard NIST KAT values).
+  Offline lane-exact simulation and key-schedule ground-truth arrays were also
+  generated and cross-checked against an independent FIPS-197 reference model.
+
+Adaptation notes: runtime CPU feature detection (AES-NI/VAES/ARMv8), hazmat
+single-round public APIs, zeroize-on-drop wrappers, and Rust trait backends are
+outside this module's scope. Key expansion always runs in `u16` (`MinWord`), then
+pre-broadcasts round keys to `u32` (scalar pair kernel) and `u64` (`i64x2_splat`
+for `V128` 8-block kernel), matching upstream `soft.rs` `rk.map(Word::broadcast)`.
+Batch entry points use fixed 8-block `V128` batches with scalar `u32` tails and
+one-shot stateless full-width big-endian AES-CTR with local counter state per call.
+See `README.md` and `LICENSE-MIT` for details and the MIT license text.
