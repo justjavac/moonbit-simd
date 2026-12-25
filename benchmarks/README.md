@@ -426,38 +426,58 @@ views at offsets 0 and 1, batches of equal-length messages (`size` total bytes,
 
 Labels: `own-scalar`, `own-simd`, `mooncrypt` (reverse order with `BLAKE2S_BENCHMARK_REVERSE=1`). 12 workload groups x 3 labels = 36 cases per backend across all four backends. Workloads, exact `<size>` and `<param>` meanings, timing rules, and CI ratios are documented in [../blake2s/BENCHMARK.md](../blake2s/BENCHMARK.md).
 
+CI snapshot from [run 51839044273](https://github.com/justjavac/moonbit-simd/actions/runs/51839044273) (attempt 1, [`f2970cb`](https://github.com/justjavac/moonbit-simd/commit/f2970cb37d17bfd21c502bb296fb1c834c8c6fe6)): `best-ours` beats `mooncrypt` on all 12 cases on all four backends (bulk unkeyed `best/ref` median `5.33x` native, `14.83x` `wasm`, `2.75x` `wasm-gc`, `7.33x` `js`), but `own-scalar` is the winner because the SSSE3-free `u32x4` V128 row kernel is slower than our scalar (`SIMD/scalar` medians `0.57` native, `0.35` `wasm`).
+
 ## SHA-1 and batch SHA-1
 
 Labels: `own-scalar`, `own-simd`, `core` (reverse order with `SHA1_BENCHMARK_REVERSE=1`). 12 workload groups x 3 labels = 36 cases per backend across all four backends. Workloads, exact `<size>` and `<param>` meanings, timing rules, and CI ratios are documented in [../sha1/BENCHMARK.md](../sha1/BENCHMARK.md).
+
+CI snapshot from [run 51843987088](https://github.com/justjavac/moonbit-simd/actions/runs/51843987088) (attempt 1, [`f2970cb`](https://github.com/justjavac/moonbit-simd/commit/f2970cb37d17bfd21c502bb296fb1c834c8c6fe6)): 4-lane `hash_many` SIMD beats our scalar on `batch-*` (per-OS `SIMD/scalar` medians `~3.0x` Linux / `~1.9x` macOS / `~1.6x` Windows native, `~1.9-2.1x` `wasm`), but single-stream SIMD schedule loses (`SIMD/scalar` `0.84` native / `0.69` `wasm`) and `best-ours` trails `core` outside the Windows native `core` SSSE3-shuffle-fallback anomaly.
 
 ## MD5 and multi-buffer batch MD5
 
 Labels: `own-scalar`, `own-simd`, `core` (reverse order with `MD5_BENCHMARK_REVERSE=1`). 12 workload groups x 3 labels = 36 cases per backend across all four backends. Workloads, exact `<size>` and `<param>` meanings, timing rules, and CI ratios are documented in [../md5/BENCHMARK.md](../md5/BENCHMARK.md).
 
+CI snapshot from [run 51839706237](https://github.com/justjavac/moonbit-simd/actions/runs/51839706237) (attempt 1, [`f2970cb`](https://github.com/justjavac/moonbit-simd/commit/f2970cb37d17bfd21c502bb296fb1c834c8c6fe6)): SIMD accelerates only `hash_many` (`SIMD/scalar` `1.54` native / `1.88` `wasm` medians on `batch-*`, `best/ref` vs `core` `1.45x` / `1.68x`); single-stream is scalar on all labels, and on `js` scalar streams/hashes trail `core` (`stream-*` `best/ref` `0.56`).
+
 ## ChaCha20-Poly1305 AEAD
 
 Labels: `own-scalar`, `own-simd`, `mooncrypt` (reverse order with `CHACHAPOLY_BENCHMARK_REVERSE=1`). 12 workload groups x 3 labels = 36 cases per backend across all four backends. Workloads, exact `<size>` and `<param>` meanings, timing rules, and CI ratios are documented in [../chachapoly/BENCHMARK.md](../chachapoly/BENCHMARK.md).
+
+CI snapshot from [run 51833566153](https://github.com/justjavac/moonbit-simd/actions/runs/51833566153) (attempt 1, [`f2970cb`](https://github.com/justjavac/moonbit-simd/commit/f2970cb37d17bfd21c502bb296fb1c834c8c6fe6)): beats `mooncrypt` on 12/12 cases across all 12 environments (`best/ref` medians `~5.2x` native, `~18x` `wasm`, `~3.0-3.3x` `wasm-gc`, `~4.2-4.4x` `js`); ChaCha20 SIMD lifts bulk `SIMD/scalar` to `~1.44-1.48`, bounded by scalar Poly1305 and `<256` scalar tails.
 
 ## Argon2 password hashing
 
 Labels: `own-scalar`, `own-simd`, `mooncrypt` (reverse order with `ARGON2_BENCHMARK_REVERSE=1`). 12 workload groups x 3 labels = 36 cases per backend across all four backends. Workloads, exact `<size>` and `<param>` meanings, timing rules, and CI ratios are documented in [../argon2/BENCHMARK.md](../argon2/BENCHMARK.md).
 
+CI snapshot from [run 51840866918](https://github.com/justjavac/moonbit-simd/actions/runs/51840866918) (attempt 1, [`f2970cb`](https://github.com/justjavac/moonbit-simd/commit/f2970cb37d17bfd21c502bb296fb1c834c8c6fe6)): beats `mooncrypt` on all 12 cases on every backend (`best/ref` medians `2.02x` native, `4.13x` `wasm`, `1.52x` `wasm-gc`, `1.21x` `js`), but V128 BlaMka is slower than `own-scalar` on native (`SIMD/scalar` median `0.82`) and only ~`1.08x` on `wasm`.
+
 ## scrypt password KDF
 
 Labels: `own-scalar`, `own-simd`, `mooncrypt` (reverse order with `SCRYPT_BENCHMARK_REVERSE=1`). 12 workload groups x 3 labels = 36 cases per backend across all four backends. Workloads, exact `<size>` and `<param>` meanings, timing rules, and CI ratios are documented in [../scrypt/BENCHMARK.md](../scrypt/BENCHMARK.md).
+
+CI snapshot from [run 51835439576](https://github.com/justjavac/moonbit-simd/actions/runs/51835439576) (attempt 1, [`f2970cb`](https://github.com/justjavac/moonbit-simd/commit/f2970cb37d17bfd21c502bb296fb1c834c8c6fe6)): `best-ours` beats `mooncrypt` (`3.06x` native / `19.5x` `wasm` / `1.62x` `wasm-gc` / `2.61x` `js` medians) entirely via `own-scalar` - V128 BlockMix is slower than our scalar on 12/12 cases on both `native` (`SIMD/scalar` `0.38`) and `wasm` (`0.52`) due to canonical/pivot pack-unpack and lane-permute scratch round trips. Use `simd=false` on vector backends.
 
 ## PBKDF2-HMAC-SHA256 key derivation
 
 Labels: `own-scalar`, `own-simd`, `core` (reverse order with `PBKDF2_BENCHMARK_REVERSE=1`). 12 workload groups x 3 labels = 36 cases per backend across all four backends. Workloads, exact `<size>` and `<param>` meanings, timing rules, and CI ratios are documented in [../pbkdf2/BENCHMARK.md](../pbkdf2/BENCHMARK.md).
 
+CI snapshot from [run 51835585862](https://github.com/justjavac/moonbit-simd/actions/runs/51835585862) (attempt 1, [`f2970cb`](https://github.com/justjavac/moonbit-simd/commit/f2970cb37d17bfd21c502bb296fb1c834c8c6fe6)): 4-lane SHA-256 groups give `SIMD/scalar` `2.45x` native / `2.94x` `wasm` at `key_len=128` (`best/ref` vs `core` `2.29x` / `1.90x`), while `key_len` 32/64 shapes run scalar on all labels (`core` faster on `wasm` `k32/k64` `0.63`, ours faster on `js` `~2.2x`). High CV (`202/432` samples >= 5%) and Windows native `core` non-SSSE3 shuffle fallback outliers noted in the report.
+
 ## Raw DEFLATE decompression
 
 Labels: `own-scalar`, `own-simd`, `gdeflate` (reverse order with `INFLATE_BENCHMARK_REVERSE=1`). 12 workload groups x 3 labels = 36 cases per backend across all four backends. Workloads, exact `<size>` and `<param>` meanings, timing rules, and CI ratios are documented in [../inflate/BENCHMARK.md](../inflate/BENCHMARK.md).
+
+CI snapshot from [run 51836131605](https://github.com/justjavac/moonbit-simd/actions/runs/51836131605) (attempt 1, [`f2970cb`](https://github.com/justjavac/moonbit-simd/commit/f2970cb37d17bfd21c502bb296fb1c834c8c6fe6)): V128 `distance==1` splat copies give huge wins on zeros (`SIMD/scalar` `~17x` native / `~11-13x` `wasm`), and stored/small/random cases also beat `gdeflate` (`13.1x`/`12.4x` stored, `4.0-5.6x` small). Weak SIMD elsewhere (`SIMD/scalar` ~1.0) and clear losses to `gdeflate` on literal-heavy compressed streams on `wasm` (`d-fixed-4k` `0.37`, `text` median `0.64`, `mixed-64k` `0.41`) and `wasm-gc` (`text` `0.83`, `mixed` `0.75`).
 
 ## LSB-first bit unpacking
 
 Labels: `own-scalar`, `own-simd`, `colenc` (reverse order with `BITUNPACK_BENCHMARK_REVERSE=1`). 12 workload groups x 3 labels = 36 cases per backend across all four backends. Workloads, exact `<size>` and `<param>` meanings, timing rules, and CI ratios are documented in [../bitunpack/BENCHMARK.md](../bitunpack/BENCHMARK.md).
 
+CI snapshot from [run 51841136878](https://github.com/justjavac/moonbit-simd/actions/runs/51841136878) (attempt 1, [`f2970cb`](https://github.com/justjavac/moonbit-simd/commit/f2970cb37d17bfd21c502bb296fb1c834c8c6fe6)): specialized scalar fixed-stride `8`/`32`-bit loops beat `colenc` strongly without SIMD (`best/ref` medians `6.43x` native / `6.96x` `wasm` / `9.67x` `js`); V128 helps mid/large non-byte widths (`SIMD/scalar` ~`1.8x` native / `~1.3x` `wasm` medians), but `bit_width=1` and `wasm-gc` scalar fallback trail `colenc` on several shapes.
+
 ## CRC-32C checksum
 
 Labels: `own-scalar`, `own-simd`, `gaato` (reverse order with `CRC32C_BENCHMARK_REVERSE=1`). 12 workload groups x 3 labels = 36 cases per backend across all four backends. Workloads, exact `<size>` and `<param>` meanings, timing rules, and CI ratios are documented in [../crc32c/BENCHMARK.md](../crc32c/BENCHMARK.md).
+
+CI snapshot from [run 51843333627](https://github.com/justjavac/moonbit-simd/actions/runs/51843333627) (attempt 1, [`f2970cb`](https://github.com/justjavac/moonbit-simd/commit/f2970cb37d17bfd21c502bb296fb1c834c8c6fe6)): both `own-scalar` and `gaato` are slice-by-8, giving native/`wasm` parity (`best/ref` median `~1.00`); V128 braid does not beat slice-by-8 (`SIMD/scalar` medians `0.92` native / `0.85` `wasm` for `>=256 B` due to scalar lookups plus lane extract/repack without CLMUL or hardware `crc32`). On `wasm-gc` ours trails `gaato` slightly (`~0.89`).
