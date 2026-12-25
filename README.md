@@ -70,8 +70,9 @@ cancellation. Where implemented, `V128` kernels run on native and linear-memory
 Wasm; Wasm GC/JS use scalar code. Ryu is scalar on every target. Guides document
 dispatch and limits.
 
-Use [MoonBit nightly](https://www.moonbitlang.com/download), a platform C compiler
-for native builds, and Node.js for JavaScript (CI uses Node.js 24).
+Use [MoonBit](https://www.moonbitlang.com/download) (CI pins the immutable toolchain
+`1.0.0-rc3+db98f2bb1-nightly`), a platform C compiler for native builds, and Node.js for JavaScript
+(CI uses Node.js 24).
 
 ## Build and benchmark
 

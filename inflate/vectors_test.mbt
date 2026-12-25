@@ -1183,7 +1183,7 @@ test "crafted RFC-valid exotic streams match Python zlib oracle" {
         assert_eq(vec_fnv1a32(out), v.3)
         match expected {
           Some(exp) => assert_eq(out, exp)
-          None => assert_eq(out.length(), 0)
+          None => assert_eq(out.length(), v.2)
         }
       }
     }

@@ -148,81 +148,74 @@ test "Argon2Error exact variants, fields, Show, and validation precedence" {
   // Precedence chain: lanes -> passes -> out_len -> memory -> salt.
   assert_eq(
     capture_hash_err(() => {
-      let _ = try! @argon2.hash(
-        b"pw",
-        b"",
-        memory=-5,
-        passes=0,
-        lanes=0,
-        out_len=1,
-      )
+      let _ = @argon2.hash(b"pw", b"", memory=-5, passes=0, lanes=0, out_len=1)
     }),
     Some(@argon2.InvalidLanes(lanes=0)),
   )
   assert_eq(
     capture_hash_err(() => {
-      let _ = try! @argon2.hash(b"pw", s8, lanes=-1)
+      let _ = @argon2.hash(b"pw", s8, lanes=-1)
     }),
     Some(@argon2.InvalidLanes(lanes=-1)),
   )
   assert_eq(
     capture_hash_err(() => {
-      let _ = try! @argon2.hash(b"pw", s8, lanes=16777216)
+      let _ = @argon2.hash(b"pw", s8, lanes=16777216)
     }),
     Some(@argon2.InvalidLanes(lanes=16777216)),
   )
   assert_eq(
     capture_hash_err(() => {
-      let _ = try! @argon2.hash(b"pw", b"", memory=0, passes=0, out_len=0)
+      let _ = @argon2.hash(b"pw", b"", memory=0, passes=0, out_len=0)
     }),
     Some(@argon2.InvalidPasses(passes=0)),
   )
   assert_eq(
     capture_hash_err(() => {
-      let _ = try! @argon2.hash(b"pw", s8, passes=16777217)
+      let _ = @argon2.hash(b"pw", s8, passes=16777217)
     }),
     Some(@argon2.InvalidPasses(passes=16777217)),
   )
   assert_eq(
     capture_hash_err(() => {
-      let _ = try! @argon2.hash(b"pw", b"", memory=0, out_len=3)
+      let _ = @argon2.hash(b"pw", b"", memory=0, out_len=3)
     }),
     Some(@argon2.InvalidOutputLength(length=3)),
   )
   assert_eq(
     capture_hash_err(() => {
-      let _ = try! @argon2.hash(b"pw", s8, out_len=16777217)
+      let _ = @argon2.hash(b"pw", s8, out_len=16777217)
     }),
     Some(@argon2.InvalidOutputLength(length=16777217)),
   )
   assert_eq(
     capture_hash_err(() => {
-      let _ = try! @argon2.hash(b"pw", b"", memory=7)
+      let _ = @argon2.hash(b"pw", b"", memory=7)
     }),
     Some(@argon2.InvalidMemory(memory=7)),
   )
   assert_eq(
     capture_hash_err(() => {
-      let _ = try! @argon2.hash(b"pw", s8, memory=23, lanes=3)
+      let _ = @argon2.hash(b"pw", s8, memory=23, lanes=3)
     }),
     Some(@argon2.InvalidMemory(memory=23)),
   )
   assert_eq(
     capture_hash_err(() => {
-      let _ = try! @argon2.hash(b"pw", s8, memory=-1)
+      let _ = @argon2.hash(b"pw", s8, memory=-1)
     }),
     Some(@argon2.InvalidMemory(memory=-1)),
   )
   // Hostile multi-gigabyte request must raise without overflow or allocation.
   assert_eq(
     capture_hash_err(() => {
-      let _ = try! @argon2.hash(b"pw", s8, memory=2000000000)
+      let _ = @argon2.hash(b"pw", s8, memory=2000000000)
     }),
     Some(@argon2.InvalidMemory(memory=2000000000)),
   )
   assert_eq(
     capture_hash_err(() => {
-      let _ = try! @argon2.hash(b"pw", s8, memory=1048577)
+      let _ = @argon2.hash(b"pw", s8, memory=1048577)
     }),
     Some(@argon2.InvalidMemory(memory=1048577)),
   )
@@ -230,25 +223,20 @@ test "Argon2Error exact variants, fields, Show, and validation precedence" {
   // validation (salt of 7 bytes fails before any arena allocation).
   assert_eq(
     capture_hash_err(() => {
-      let _ = try! @argon2.hash(b"pw", b"1234567", memory=1048576, lanes=131072)
+      let _ = @argon2.hash(b"pw", b"1234567", memory=1048576, lanes=131072)
     }),
     Some(@argon2.InvalidSaltLength(length=7)),
   )
   assert_eq(
     capture_hash_err(() => {
-      let _ = try! @argon2.hash(
-        b"pw",
-        b"1234567",
-        passes=16777216,
-        out_len=16777216,
-      )
+      let _ = @argon2.hash(b"pw", b"1234567", passes=16777216, out_len=16777216)
     }),
     Some(@argon2.InvalidSaltLength(length=7)),
   )
   // `lanes = 16777215` is a valid lane bound, but 8*lanes exceeds 1 GiB memory cap.
   assert_eq(
     capture_hash_err(() => {
-      let _ = try! @argon2.hash(b"pw", s8, lanes=16777215, memory=1048576)
+      let _ = @argon2.hash(b"pw", s8, lanes=16777215, memory=1048576)
     }),
     Some(@argon2.InvalidMemory(memory=1048576)),
   )
@@ -256,13 +244,13 @@ test "Argon2Error exact variants, fields, Show, and validation precedence" {
     let salt = Bytes::make(n, b's')
     assert_eq(
       capture_hash_err(() => {
-        let _ = try! @argon2.hash(b"pw", salt[:])
+        let _ = @argon2.hash(b"pw", salt[:])
       }),
       Some(@argon2.InvalidSaltLength(length=n)),
     )
   }
   let err = capture_hash_err(() => {
-    let _ = try! @argon2.hash(b"pw", s8, out_len=2)
+    let _ = @argon2.hash(b"pw", s8, out_len=2)
   })
   assert_eq(err, Some(@argon2.InvalidOutputLength(length=2)))
   if err is Some(e) {
@@ -273,10 +261,10 @@ test "Argon2Error exact variants, fields, Show, and validation precedence" {
 ///|
 test "unaligned subviews at offsets 0,1,2,3,7,15,16,31 keep canaries untouched" {
   for off in [0, 1, 2, 3, 7, 15, 16, 31] {
-    let pbuf = FixedArray::make(off + 40, b'\xEE')
+    let pbuf = FixedArray::make(off + 48, b'\xEE')
     let sbuf = FixedArray::make(off + 24, b'\xEE')
     let kbuf = FixedArray::make(off + 32, b'\xEE')
-    let abuf = FixedArray::make(off + 20, b'\xEE')
+    let abuf = FixedArray::make(off + 28, b'\xEE')
     for i in 0..<32 {
       pbuf.unsafe_set(off + i, ((i * 37 + 11) & 255).to_byte())
     }

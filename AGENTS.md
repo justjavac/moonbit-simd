@@ -137,10 +137,12 @@ options(
   [CRC32 CI snapshot](crc32/BENCHMARK.md) to assess other systems and public API
   adapters. Dispatch must follow measured backend/workload results.
 
-On 2026-11-24, the validated tools were `moon 0.1.20261120` and
-`moonc v0.10.22+7b085e9a4-nightly` (2026-11-22). CI selects the nightly channel
-and records actual versions. Pin an immutable compatible release when available;
-revalidate APIs, fallbacks, and benchmark assumptions after toolchain changes.
+On 2026-12-26, local validation and CI pin the immutable toolchain `1.0.0-rc3+db98f2bb1-nightly`
+(`moon 0.1.20261223`, `moonc v1.0.0-rc3+db98f2bb1-nightly` 2026-12-23, core
+`1.0.0-rc3+db98f2bb1-nightly`) via `setup-moonbit`. CI records actual versions in
+snapshots. Keep one immutable pinned version across OS jobs so `nightly` channel
+drift cannot break `--deny-warn` builds or mix compiler versions in one snapshot;
+revalidate APIs, fallbacks, and benchmark assumptions before bumping it.
 
 ## Correctness tests
 

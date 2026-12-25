@@ -213,22 +213,22 @@ test "zero-length views at non-zero backing offsets behave like empty views" {
 
 ///|
 test "caller input buffers never retained or aliased by result" {
-  let pfa = FixedArray::make(70, b'\x00')
   let pwb = api_unhex(
     "9693c9dcff66edf268e76a6a02deba21719648074f90d89d0e54e86370dd02618d4f2c5286e46d465246562f57acfa8381e35f7e87f020060be54cd0439a1b784f2d4a28e427",
   )
-  pfa.blit_from_bytes(0, pwb, 0, pwb.length())
-  let sfa = FixedArray::make(35, b'\x00')
   let stb = api_unhex(
     "848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b72",
   )
-  sfa.blit_from_bytes(0, stb, 0, stb.length())
-  let pb : Bytes = pfa.unsafe_reinterpret_as_bytes()
-  let sb : Bytes = sfa.unsafe_reinterpret_as_bytes()
   let exp = api_unhex(
     "82c061869e16353521f0b645d34dfc13961796d1479d790fd7736f62533ba9df",
   )
   for simd in [false, true] {
+    let pfa = FixedArray::make(70, b'\x00')
+    pfa.blit_from_bytes(0, pwb, 0, pwb.length())
+    let sfa = FixedArray::make(35, b'\x00')
+    sfa.blit_from_bytes(0, stb, 0, stb.length())
+    let pb : Bytes = pfa.unsafe_reinterpret_as_bytes()
+    let sb : Bytes = sfa.unsafe_reinterpret_as_bytes()
     let dk = try! @scrypt.key(pb, sb, n=32, r=2, p=2, out_len=32, simd~)
     assert_eq(dk, exp)
     for i in 0..<pfa.length() {

@@ -146,7 +146,8 @@ fn wb_r_limbs_ref(key16 : Bytes) -> FixedArray[UInt64] {
   let out = FixedArray::make(5, 0UL)
   for j in 0..<5 {
     let mut val = 0UL
-    for b in 0..<26 {
+    let blim = if j == 4 { 24 } else { 26 }
+    for b in 0..<blim {
       let pos = j * 26 + b
       let byte_i = pos >> 3
       let bit_i = pos & 7

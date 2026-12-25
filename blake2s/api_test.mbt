@@ -117,6 +117,7 @@ test "named official vectors match Python hashlib hex on every path" {
 ///|
 test "official sequential 256 KAT vectors match Python hashlib blake2s-256" {
   assert_eq(official_kat_hex.length(), 256)
+  assert_eq(unkeyed_seq_kat_hex.length(), 256)
   let kbuf = FixedArray::make(32, b'\x00')
   for i in 0..<32 {
     kbuf[i] = i.to_byte()
@@ -129,9 +130,10 @@ test "official sequential 256 KAT vectors match Python hashlib blake2s-256" {
   let msg : Bytes = mbuf.unsafe_reinterpret_as_bytes()
   for n in 0..<256 {
     let exp = test_unhex(official_kat_hex[n])
+    let exp_unkeyed = test_unhex(unkeyed_seq_kat_hex[n])
     let view = msg[0:n]
-    assert_eq(try! @blake2s.hash(view, simd=false), exp)
-    assert_eq(try! @blake2s.hash(view, simd=true), exp)
+    assert_eq(try! @blake2s.hash(view, simd=false), exp_unkeyed)
+    assert_eq(try! @blake2s.hash(view, simd=true), exp_unkeyed)
     assert_eq(try! @blake2s.hash(view, key~, simd=false), exp)
     assert_eq(try! @blake2s.hash(view, key~, simd=true), exp)
     let h1 = try! @blake2s.Blake2s::new(key~, simd=false)

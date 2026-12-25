@@ -416,7 +416,7 @@ test "whitebox ensure_out_capacity and finish_output_bytes exact and bounded" {
   assert_true(grown.length() >= 12)
   assert_true(grown.length() <= 20)
   assert_eq(grown.unsafe_get(0), b'\xAA')
-  assert_eq(grown.unsafe_get(1), b'\x11')
+  assert_eq(grown.unsafe_get(1), b'\xBB')
   assert_eq(grown.length(), 20)
   // Over-limit raises OutputOverflow(limit=max_output).
   let over = try ensure_out_capacity(small, 3, 5, 7) catch {

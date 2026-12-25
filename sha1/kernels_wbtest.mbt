@@ -152,10 +152,16 @@ test "whitebox constants and boolean/rotation helpers match FIPS definitions" {
   for b in [0U, 1U, 0xFFFFFFFFU] {
     for c in [0U, 1U, 0xFFFFFFFFU] {
       for d in [0U, 1U, 0xFFFFFFFFU] {
-        let expected_ch = if b == 0U { d } else { c }
+        let expected_ch = (b & c) ^ (b.lnot() & d)
         assert_eq(ch(b, c, d), expected_ch)
         assert_eq(maj(b, c, d), (b & c) ^ (b & d) ^ (c & d))
       }
+    }
+  }
+  for c in [0U, 1U, 0x12345678U] {
+    for d in [0U, 1U, 0x9ABCDEF0U] {
+      assert_eq(ch(0xFFFFFFFFU, c, d), c)
+      assert_eq(ch(0U, c, d), d)
     }
   }
 }

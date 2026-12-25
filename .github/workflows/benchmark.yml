@@ -94,7 +94,7 @@ jobs:
       - name: Install MoonBit
         uses: ./.github/actions/setup-moonbit
         with:
-          version: nightly
+          version: "1.0.0-rc3+db98f2bb1-nightly"
       - name: Update the Mooncakes index
         run: moon update
       - name: Select changed libraries or the manual scope
@@ -129,7 +129,7 @@ jobs:
       - name: Install MoonBit
         uses: ./.github/actions/setup-moonbit
         with:
-          version: nightly
+          version: "1.0.0-rc3+db98f2bb1-nightly"
       - name: Update the Mooncakes index
         run: moon update
       - name: Verify correctness before measuring
@@ -168,7 +168,7 @@ jobs:
       - name: Install MoonBit
         uses: ./.github/actions/setup-moonbit
         with:
-          version: nightly
+          version: "1.0.0-rc3+db98f2bb1-nightly"
       - name: Update the Mooncakes index
         run: moon update
       - name: Verify correctness before measuring
@@ -195,7 +195,7 @@ jobs:
       - name: Install MoonBit
         uses: ./.github/actions/setup-moonbit
         with:
-          version: nightly
+          version: "1.0.0-rc3+db98f2bb1-nightly"
       - name: Collect the selected library and operating-system artifacts
         uses: actions/download-artifact@v4
         with:

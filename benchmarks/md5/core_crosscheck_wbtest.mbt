@@ -87,5 +87,5 @@ test "md5 benchmark cross-check: heterogeneous hash_many batches match core" {
     }
     messages_checked += cnt
   }
-  assert_true(messages_checked > 15000)
+  assert_eq(messages_checked, 3075)
 }

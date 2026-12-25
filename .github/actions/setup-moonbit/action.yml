@@ -4,7 +4,7 @@ inputs:
   version:
     description: Published toolchain version or channel
     required: false
-    default: nightly
+    default: "1.0.0-rc3+db98f2bb1-nightly"
 runs:
   using: composite
   steps:
