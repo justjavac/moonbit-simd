@@ -1,0 +1,57 @@
+justjavac/bitunpack provenance and attribution
+==============================================
+
+Project license: MIT (see LICENSE; Copyright (c) 2026 justjavac).
+Upstream algorithm/layout provenance license: Apache License, Version 2.0
+(full license text included in LICENSE-APACHE).
+
+1. Apache Arrow bpacking (algorithm and LSB-first layout reference)
+- Package / library: Apache Arrow C++ bit-packing utilities (`bpacking`)
+- Version / tag: 27.0.0 (`apache-arrow-27.0.0`)
+- Repository: https://github.com/apache/arrow
+- Revision (commit): c346f5f6a51cc6bf7b902d7d4dfd74050ab0e6ae
+- Path in VCS: cpp/src/arrow/util
+- Upstream license selected: Apache-2.0 (license text in LICENSE-APACHE)
+- Upstream reference files consulted:
+  - `bpacking_internal.h` (`UnpackOptions`, `unpack` entry contract)
+  - `bpacking_scalar_codegen.py` (`ScalarUnpackGenerator.print_unpack_k`
+    little-endian word extraction formula: `firstword`, `firstshift`,
+    `secondword`, little-endian `LoadInt`, unsigned mask `(1 << bit) - 1`)
+  - `bpacking_scalar_internal.h` and `bpacking_scalar.cc` (scalar batch contract)
+  - `bpacking_simd_kernel_internal.h` and `bpacking_simd_128.cc` (LSB-first
+    batch unpacking pipeline structure and bit-width template dispatch)
+  - `bpacking.cc`, `bpacking_dispatch_internal.h`, `bpacking_simd_internal.h`
+- What is adapted:
+  - The LSB-first contiguous bit-stream value extraction semantics (value `j`
+    at stream bit offset `j * bit_width`, bit 0 = least significant bit of the
+    first byte, little-endian byte order inside multi-byte windows, unsigned
+    mask `(1 << bit_width) - 1`) for `bit_width` in `1..=32` (`0` returns zeros).
+  - Period/block decomposition structure: groups of values whose combined bit
+    length is an integral number of bytes so byte offsets and shift amounts
+    repeat uniformly across consecutive blocks (generalized here to `V128`
+    `i64x2` lanes representing four consecutive blocks for a fixed residue slot).
+- What is NOT copied:
+  - No C++ source lines, xsimd/SSE4.2/SSSE3/AVX-512 shuffle or variable-shift
+    instructions, C++ templates, or build scripts are reproduced. All `V128`
+    kernels and scalar kernels in this module are original pure MoonBit
+    implementations using only SSE2 / Wasm SIMD baseline lane operations.
+
+2. Upstream provenance of Arrow's scalar codegen script
+- `bpacking_scalar_codegen.py` header states it is modified from:
+  https://github.com/lemire/FrameOfReference/blob/146948b6058a976bc7767262ad3a2ce201486b93/scripts/turbopacking64.py
+- Original script: `scripts/turbopacking64.py` in `lemire/FrameOfReference`,
+  revision `146948b6058a976bc7767262ad3a2ce201486b93`.
+- The LSB-first bit-field word-shift/mask unpacking layout heritage traces to
+  that script through Arrow's Apache-2.0-licensed `bpacking` generator.
+
+3. Bitstream convention cross-reference (comparator, not code derivation)
+- Bit layout and validation precedence for `bit_width` in `0..=32` are
+  compatible with `colenc` `primitives` `bit_unpack` and `bit_pack`
+  (`superbigcup325/colenc/primitives` version `0.2.0`, Apache-2.0): LSB-first
+  contiguous bit packing with no group-of-8 padding (Parquet bit-packed value
+  run convention). `colenc` is imported only in the development-only
+  `benchmarks/bitunpack` adapter for comparison and cross-checks, never in
+  production `bitunpack` code.
+
+Production code in this module is 100% pure MoonBit: no C, C++, Rust, assembly,
+FFI bindings, native stubs, or native-library dependencies are included.

@@ -1,0 +1,8 @@
+import {
+  "justjavac/argon2",
+  "moonbitstack/mooncrypt/kdf/argon2" @mc_argon,
+  "moonbitlang/core/bench",
+  "moonbitlang/core/env",
+} for "wbtest"
+
+supported_targets = "native + wasm + wasm-gc + js"

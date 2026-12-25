@@ -1,0 +1,9 @@
+import {
+  "justjavac/chachapoly",
+  "moonbitstack/mooncrypt/aead/chachapoly" @mc_cp,
+  "moonbitlang/core/bench",
+  "moonbitlang/core/crypto/sha256" @core_sha256,
+  "moonbitlang/core/env",
+} for "wbtest"
+
+supported_targets = "native + wasm + wasm-gc + js"

@@ -1,0 +1,103 @@
+justjavac/argon2 provenance and attribution
+=====================================
+
+Project license: MIT (see LICENSE; Copyright (c) 2026 justjavac).
+
+Upstream reference and algorithm provenance:
+- Package / library: phc-winner-argon2 (Argon2 reference implementation)
+- Version / tag: 0.0.0-commit.f57e61e1
+- Repository: https://github.com/P-H-C/phc-winner-argon2
+- Revision (commit): f57e61e19229e23c4445b85494dbf7c07de721cb
+- Path in VCS: .
+- Copyright (upstream): Copyright 2015 Daniel Dinu, Dmitry Khovratovich,
+  Jean-Philippe Aumasson, and Samuel Neves
+- Upstream license options: the upstream Argon2 reference package offers a
+  choice of "a Creative Commons CC0 1.0 License/Waiver or the Apache Public
+  License 2.0, at your option" (see src/argon2.h, src/argon2.c, src/core.c and
+  LICENSE in that repository). The full text of both upstream options is
+  preserved unchanged in LICENSE-UPSTREAM.
+- Upstream license selected for this port: CC0-1.0 (Creative Commons CC0 1.0
+  Universal public domain dedication/waiver; full text in LICENSE-CC0 and in
+  LICENSE-UPSTREAM). Under CC0-1.0 the upstream authors waived copyright and
+  related rights to the extent permitted by law; attribution is recorded here
+  voluntarily for provenance. No Apache-2.0 upstream code option is selected.
+- Combined project licensing: our original pure MoonBit code is licensed under
+  the project MIT license (LICENSE). Portions derived from upstream files were
+  obtained under the selected CC0-1.0 option, so CC0 places no copyleft or
+  source-disclosure conditions on this MIT-licensed distribution; upstream
+  license texts remain included for completeness and provenance.
+  (RustCrypto `argon2` 0.5.3 is dual-licensed MIT OR Apache-2.0 and was read
+  read-only to cross-check `H'` framing and vector layout; no Rust source text
+  is incorporated.)
+
+Exact upstream files and algorithms adapted (pure MoonBit reimplementation):
+- src/argon2.c (`argon2_ctx` memory rounding `m' = 4*p*(m/(4*p))`, `m_cost`
+  minimum `8*lanes` rule, version 19 XOR-overwrite selection) and `validate_inputs`
+  limits in src/core.c and constants in src/argon2.h (`ARGON2_MIN_SALT_LENGTH = 8`,
+  `ARGON2_MIN_OUTLEN = 4`, `ARGON2_MIN_PWD_LENGTH = 0`, `ARGON2_MAX_LANES = 0xFFFFFF`,
+  `ARGON2_SYNC_POINTS = 4`, `ARGON2_VERSION_NUMBER = 19`):
+  adapted into `argon2/core.mbt` (`validate_params`, `geometry_of`) and
+  `argon2/api.mbt` (`hash` defaults and error mapping).
+- `initial_hash` (src/core.c) H0 BLAKE2b-512 pre-image layout (requested `m_cost`
+  committed before rounding) and `fill_first_blocks` (H'(H0 || LE32(col) || LE32(lane))
+  1024-byte seeds): adapted into `argon2/core.mbt` `compute_h0` and the seed loops
+  in `argon2/driver_scalar.mbt` / `argon2/driver_simd.mbt`.
+- src/core.c `index_alpha` (reference area size on pass 0 vs pass >= 1, same-lane
+  vs other-lane adjustments, `J_1^2 >> 32` skewed relative mapping, rolling start
+  position modulo `lane_length`): adapted into `argon2/constants.mbt`
+  `index_alpha_ref`.
+- src/ref.c (`fill_block` row-major then column-pair BlaMka `P` order, `with_xor`
+  held-block accumulation, `next_addresses` counter word `v[6]` increment and
+  double compression against zero block, `fill_segment` `starting_index = 2` on
+  pass 0 slice 0 with pre-loop address block generation, `prev_offset` rotation
+  rule, `ref_lane` forced to own lane on pass 0 slice 0, and Argon2id hybrid
+  `slice < 2` pass 0 rule): adapted into `argon2/scalar.mbt` and
+  `argon2/driver_scalar.mbt`.
+- src/core.c `finalize` (XOR of each lane's last block `lane*lane_length +
+  lane_length - 1`, followed by `blake2b_long`) and `fill_memory_blocks_st`
+  deterministic `pass -> slice -> lane` execution order: adapted into the
+  drivers' pass/slice/lane loops and finalization.
+- src/opt.c SSE2 `fill_block` (64 `__m128i` vectors per block where vector `k`
+  holds words `(2k, 2k+1)`, `state`/`block_XY` (`work`/`held`) update structure,
+  8 row groups `8*i+j` and 8 column groups `8*r+i`, `ref_block` aliasing `next_block`
+  safety via read-before-write) and `next_addresses`: adapted into `argon2/simd_block.mbt`
+  (`compress_simd`) and `argon2/driver_simd.mbt` (`hash_simd`, `next_addresses_simd`).
+- src/blake2/blamka-round-opt.h SSE2 branch (`fBlaMka(x, y)` low-32 multiply and
+  doubling, `G1`/`G2` rotation constants 32, 24 and 16, 63, two-lane `BLAKE2_ROUND`
+  and `DIAGONALIZE`/`UNDIAGONALIZE` pairing): adapted into `argon2/simd_block.mbt`
+  (`blamka_v`, `permute16_simd`, `align64x2_simd`). Native lowering uses only SSE2
+  baseline lane shifts/masks/adds and lane extract/splat/replace moves (no SSSE3
+  `pshufb` byte shuffle on native); `fBlaMka` multiplies masked low 32-bit words
+  with `@simd.i64x2_mul` on exact `< 2^32` values.
+- src/ref.c / src/blake2/blamka-round-ref.h scalar BlaMka `fBlaMka` and `G`:
+  adapted into `argon2/scalar.mbt` (`blamka_u64`, `blamka_gb`, `scalar_perm_row`,
+  `scalar_perm_col`).
+- src/blake2/blake2b.c (`blake2b_IV`, `blake2b_sigma`, sequential unkeyed parameter
+  block `digest_length`, 128-bit counter `t`, `blake2b_update` last-block buffering,
+  `blake2b_final` zero padding and truncation, and Argon2 `blake2b_long` variable
+  length framing with `LE32(outlen)` prefix and 32-byte chaining loop):
+  adapted into `argon2/constants.mbt` and `argon2/blake2b.mbt` (`Blake2bState`,
+  `blake2b_long` H'). BLAKE2b is implemented locally in pure MoonBit; this module
+  does not import `justjavac/blake2` or any third-party package.
+
+Specification and test vectors:
+- Argon2 algorithm and version 19 (`0x13`) parameters follow RFC 9106
+  (https://www.rfc-editor.org/rfc/rfc9106.html).
+- `argon2/vectors_test.mbt` embeds the three official RFC 9106 section 5 tag
+  vectors (Argon2d, Argon2i, Argon2id with password 32x0x01, salt 16x0x02,
+  secret 8x0x03, ad 12x0x04, m=32, t=3, p=4), four version 19 test vectors
+  extracted from upstream `test.c` `hashtest` calls whose memory `1 << m` is at
+  most 256 KiB (`m = 256` KiB, Argon2i and Argon2id with p=1 and p=2; upstream
+  `test.c` is under the upstream CC0-1.0/Apache-2.0 dual license and CC0-1.0 was
+  selected for those test cases), six small reference vectors also present in
+  mooncrypt's test suite (algorithm test outputs, independently recomputed by
+  our Python oracle), and 112 deterministic vectors generated offline by our own
+  Python `hashlib.blake2b` + `ref.c` oracle and cross-checked against an
+  independent Python reference written from RFC 9106.
+- mooncrypt (`moonbitstack/mooncrypt@0.5.2`, `src/kdf/argon2/argon2.mbt`,
+  Apache-2.0) and RustCrypto `argon2` 0.5.3 are comparison/cross-check oracles
+  only: `mooncrypt` is used in `benchmarks/argon2/` (development-only benchmark
+  workspace), never imported by production `argon2/`.
+
+Production code in this module is pure MoonBit; no C, C++, Rust, assembly,
+FFI bindings, native stubs, or native-library dependencies are included.

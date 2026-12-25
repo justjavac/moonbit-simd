@@ -1,0 +1,15 @@
+import {
+  "moonbitlang/core/simd",
+}
+
+options(
+  "allow-experimental-packages": [ "moonbitlang/core/simd" ],
+  targets: {
+    "simd_block.mbt": [ "native", "wasm" ],
+    "driver_simd.mbt": [ "native", "wasm" ],
+  },
+)
+
+// SIMD imports are experimental and unused on scalar-only backends.
+
+warnings = "-alert_experimental-unused_package"

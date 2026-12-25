@@ -16,6 +16,11 @@ on:
         type: boolean
         required: false
         default: false
+      shared_only:
+        description: Run only Shared checks on workflow_dispatch (modules must be empty)
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -54,6 +59,7 @@ jobs:
           CI_EVENT: ${{ github.event_name }}
           CI_BASE: ${{ github.event.before || github.event.pull_request.base.sha }}
           CI_MODULES: ${{ inputs.modules || '' }}
+          CI_SHARED_ONLY: ${{ inputs.shared_only || false }}
         run: moon run scripts/ci_matrix.mbtx
 
   test:

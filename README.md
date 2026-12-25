@@ -48,6 +48,16 @@ for installation, APIs, and examples; [moon.work](moon.work) links local sources
 | [justjavac/aes](aes/README.md) | Bitsliced AES-128/192/256 and AES-CTR without AES-NI | [Results](aes/BENCHMARK.md) |
 | [justjavac/sha512](sha512/README.md) | SHA-512 hashing and streaming digests | [Results](sha512/BENCHMARK.md) |
 | [justjavac/sha3](sha3/README.md) | SHA3-256 and parallel batch Keccak hashing | [Results](sha3/BENCHMARK.md) |
+| [justjavac/blake2s](blake2s/README.md) | BLAKE2s keyed and unkeyed hashing with V128 u32x4 kernels | [Results](blake2s/BENCHMARK.md) |
+| [justjavac/sha1](sha1/README.md) | SHA-1 hashing and 4-way parallel batch hashing | [Results](sha1/BENCHMARK.md) |
+| [justjavac/md5](md5/README.md) | MD5 hashing and 4-way SIMD multi-buffer batch hashing | [Results](md5/BENCHMARK.md) |
+| [justjavac/chachapoly](chachapoly/README.md) | RFC 8439 ChaCha20-Poly1305 AEAD | [Results](chachapoly/BENCHMARK.md) |
+| [justjavac/argon2](argon2/README.md) | Argon2d/i/id password hashing with BlaMka SIMD blocks | [Results](argon2/BENCHMARK.md) |
+| [justjavac/scrypt](scrypt/README.md) | scrypt password KDF with SIMD Salsa20/8 BlockMix | [Results](scrypt/BENCHMARK.md) |
+| [justjavac/pbkdf2](pbkdf2/README.md) | PBKDF2-HMAC-SHA256 with 4-lane SHA-256 block chains | [Results](pbkdf2/BENCHMARK.md) |
+| [justjavac/inflate](inflate/README.md) | Raw DEFLATE (RFC 1951) decompression | [Results](inflate/BENCHMARK.md) |
+| [justjavac/bitunpack](bitunpack/README.md) | LSB-first packed integer bit unpacking | [Results](bitunpack/BENCHMARK.md) |
+| [justjavac/crc32c](crc32c/README.md) | CRC-32C Castagnoli checksum and continuation | [Results](crc32c/BENCHMARK.md) |
 
 ## Portability
 

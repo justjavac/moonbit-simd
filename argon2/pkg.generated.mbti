@@ -1,0 +1,33 @@
+// Generated file, DON'T EDIT IT
+package "justjavac/argon2"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn hash(BytesView, BytesView, kind? : Argon2Kind, memory? : Int32, passes? : Int32, lanes? : Int32, out_len? : Int32, secret? : BytesView, ad? : BytesView, simd? : Bool) -> Bytes raise Argon2Error
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror Argon2Error {
+  InvalidMemory(memory~ : Int32)
+  InvalidPasses(passes~ : Int32)
+  InvalidLanes(lanes~ : Int32)
+  InvalidSaltLength(length~ : Int32)
+  InvalidOutputLength(length~ : Int32)
+}
+pub fn Argon2Error::to_string(Self) -> String
+pub impl Show for Argon2Error
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Argon2Kind {
+  Argon2d
+  Argon2i
+  Argon2id
+}
+
+// Type aliases
+
+// Traits

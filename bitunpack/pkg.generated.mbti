@@ -1,0 +1,26 @@
+// Generated file, DON'T EDIT IT
+package "justjavac/bitunpack"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn unpack(BytesView, Int32, Int32, max_values? : Int32, simd? : Bool) -> Array[Int64] raise BitUnpackError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror BitUnpackError {
+  InvalidBitWidth(width~ : Int32)
+  InvalidCount(count~ : Int32)
+  TooManyValues(count~ : Int32, max_values~ : Int32)
+  Truncated(needed~ : Int32, available~ : Int32)
+}
+pub fn BitUnpackError::to_string(Self) -> String
+pub impl Show for BitUnpackError
+
+// Types and methods
+
+// Type aliases
+
+// Traits

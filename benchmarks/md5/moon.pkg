@@ -1,0 +1,9 @@
+import {
+  "justjavac/md5",
+  "moonbitlang/core/crypto/md5" @core_md5,
+  "moonbitlang/core/crypto/sha256" @core_sha256,
+  "moonbitlang/core/bench",
+  "moonbitlang/core/env",
+} for "wbtest"
+
+supported_targets = "native + wasm + wasm-gc + js"

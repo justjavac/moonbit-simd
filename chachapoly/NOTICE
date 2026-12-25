@@ -1,0 +1,159 @@
+justjavac/chachapoly provenance and attribution
+=====================================
+
+Project license: MIT (see LICENSE; Copyright (c) 2026 justjavac).
+
+Production code in this module is pure MoonBit. It imports only MoonBit core
+packages (`moonbitlang/core/simd` internally) and contains no C, C++, Rust,
+assembly, FFI bindings, native stubs, or dependencies on other `justjavac/*`
+modules in this workspace (`chacha20/` and `poly1305/` were used only as
+read-only structural references; all kernels here are self-contained).
+
+Upstream reference and algorithm provenance:
+- Package / library: chacha20poly1305 (directory `chacha20poly1305` in repository)
+- Version / tag: 0.10.1 (`chacha20poly1305-v0.10.1`)
+- Repository: https://github.com/RustCrypto/AEADs
+- Revision (commit): c5c199953aba561261bed1c55f62b9c19d0f49cf
+- Path in VCS: chacha20poly1305
+- Upstream license expression: MIT OR Apache-2.0 (chacha20poly1305 Cargo manifest
+  and crate; MIT chosen for adapted portions, verbatim text in `LICENSE-MIT`)
+- Upstream MIT copyright: Copyright (c) 2019 The RustCrypto Project Developers
+- Production code provenance in this module is pure MoonBit; no upstream Rust
+  files are compiled or linked.
+
+Adapted source files and components (all production files live in `chachapoly/`):
+
+1. RustCrypto `chacha20poly1305` 0.10.1 (`src/lib.rs`, `src/cipher.rs`), MIT
+   (Copyright (c) 2019 The RustCrypto Project Developers):
+   - `src/lib.rs` `ChaCha20Poly1305 = ChaChaPoly1305<ChaCha20, U12>` variant
+     parameters: 32-byte (`U32`) key, 12-byte (`U12`) 96-bit nonce, 16-byte (`U16`)
+     tag, detached-to-appended tag framing `ciphertext || tag`, one-shot AEAD
+     `encrypt`/`decrypt` contract. Adapted into `chachapoly/api.mbt`
+     (`ChaChaPoly::seal` and `ChaChaPoly::open`).
+   - `src/cipher.rs` `Cipher::new` (derives the Poly1305 one-time key by applying
+     ChaCha20 keystream at counter 0 to a zeroed 32-byte key buffer and seeks to
+     byte `BLOCK_SIZE = 64`, i.e. block counter 1), `encrypt_in_place_detached`
+     (`mac.update_padded(associated_data)`, encrypt buffer, `mac.update_padded(buffer)`,
+     `authenticate_lengths` with `associated_data.len().to_le_bytes()` and
+     `buffer.len().to_le_bytes()` as two little-endian u64 fields in one 16-byte
+     block), and `decrypt_in_place_detached` (authenticates padded AAD, padded
+     ciphertext, and lengths and verifies the tag before calling
+     `apply_keystream` to decrypt). Adapted into `chachapoly/api.mbt` and
+     `chachapoly/dispatch.mbt` (`compute_tag_into`), streaming AAD/ciphertext
+     sections directly into a local Poly1305 absorber without building a
+     concatenated MAC buffer.
+   - Differences from upstream: MoonBit `BytesView`/`Bytes` functional API
+     returning fresh exact-length `Bytes` rather than Rust in-place `Buffer`
+     mutation or `GenericArray`; typed `ChaChaPolyError` (`InvalidKeyLength`,
+     `InvalidNonceLength`, `InvalidCiphertextLength`, `AuthenticationFailed`)
+     instead of unit `aead::Error`; `UInt32` tag difference fold (`diff |= got ^ want`
+     over all 16 bytes without early exit) replacing the `subtle` crate's
+     `ConstantTimeEq`; no `XChaCha20Poly1305`, `ChaCha8Poly1305`, `ChaCha12Poly1305`,
+     `zeroize` drop wiping, or feature-gated hardware backends.
+
+2. ChaCha20 core and SIMD layout from RustCrypto `chacha20` 0.10.2 and the sibling
+   `chacha20/` port in this repository:
+   - Upstream package: `chacha20` version `0.10.2`
+   - Repository: https://github.com/RustCrypto/stream-ciphers (directory `chacha20`)
+   - Revision: 6b236b758a0279f64d777797514813b2cb572c8b (as recorded by sibling
+     `chacha20/README.md` in this repository)
+   - Upstream license: dual `MIT OR Apache-2.0`; MIT chosen (text identical to the
+     MIT license text reproduced below; copyright line for `chacha20` 0.10.2 is
+     `Copyright (c) 2019-2026 The RustCrypto Project Developers`, preserved here
+     and in sibling `chacha20/LICENSE`).
+   - Adapted pieces: `src/backends/soft.rs` `run_rounds` 20-round (10 double-round)
+     column/diagonal quarter-round sequence with rotations 16, 12, 8, 7,
+     `"expand 32-byte k"` constants (`0x61707865, 0x3320646e, 0x79622d32, 0x6b206574`),
+     eight little-endian key words at state indices 4..11, 32-bit block counter
+     at index 12, three little-endian nonce words at indices 13..15, and modular
+     `2^32` feed-forward addition (`chachapoly/scalar.mbt`). Four-block lane-parallel
+     `u32x4` SIMD state layout (one independent block per `i32x4` lane, counter
+     lanes `ctr + 0..3`, lane-local quarter rounds without diagonal shuffles)
+     following `src/backends/sse2.rs` and sibling `chacha20/simd_native.mbt` and
+     `chacha20/simd_wasm.mbt` structure, adapted self-contained into
+     `chachapoly/simd.mbt`, `chachapoly/simd_native.mbt` (SSE2 baseline lane
+     extracts and byte-assembly word I/O, no byte shuffle), `chachapoly/simd_wasm.mbt`
+     (Wasm `i8x16.shuffle` 4x4 transpose and `v128.load`/`v128.store`), and
+     `chachapoly/dispatch_*.mbt`.
+
+3. Poly1305 5x26-bit limb arithmetic from RustCrypto `poly1305` 0.9.1:
+   - Upstream package: `poly1305` version `0.9.1`
+   - Repository: https://github.com/RustCrypto/universal-hashes (directory `poly1305`)
+   - Revision: eeae3f3ca8ec0000ff1d8c463357d6f1ed134f85 (as recorded in sibling
+     `poly1305/NOTICE` in this repository; crate version verified in `Cargo.toml`)
+   - Upstream license: dual `MIT OR Apache-2.0`; MIT chosen. Upstream MIT copyright:
+     `Copyright (c) 2015-2026 The RustCrypto Project Developers` (also preserved in
+     sibling `poly1305/LICENSE-MIT`; full MIT text reproduced below).
+   - File lineage stated in `src/backend/soft/soft32.rs`: code originates from
+     `rust-crypto` (https://github.com/DaGenix/rust-crypto) and is a port of Andrew
+     Moon's `poly1305-donna` (https://github.com/floodyberry/poly1305-donna).
+   - Adapted pieces from `poly1305/src/backend/soft/soft32.rs` (`State::new`,
+     `compute_block`, `finalize`): five 26-bit limbs in 64-bit arithmetic, `r`
+     clamp limb masks (`0x3ffffff`, `0x3ffff03`, `0x3ffc0ff`, `0x3f03fff`,
+     `0x00fffff`) implementing the 128-bit clamp
+     `0x0ffffffc_0ffffffc_0ffffffc_0fffffff`, `s1..s4 = 5*r1..5*r4` schoolbook
+     wrap-around products, `hibit = 1 << 24` on limb 4 for full blocks vs `0` for
+     `0x01`-terminated partial blocks, schoolbook `d0..d4` products with `2^130 = 5`
+     carry folding and `c4 * 5` fold into limb 0, full carry propagation in
+     `finalize`, branchless `g = h + 5` carry-out-of-130 selection modulo
+     `2^130 - 5`, packing into four 32-bit words modulo `2^128`, and 32-bit pad
+     `s` addition modulo `2^128` (`chachapoly/poly1305.mbt`, widened to `UInt64`
+     limbs with safe byte-assembly word I/O). Buffering structure follows the
+     16-byte pending-buffer convention of sibling `poly1305/dispatch.mbt` and
+     `poly1305/api.mbt` (MIT, Copyright (c) 2026 justjavac).
+
+4. Test vectors and offline expected values:
+   - Official RFC 8439 ("ChaCha20 and Poly1305 for IETF Protocols") test vectors:
+     Section 2.1.1 and 2.2.1 quarter-round vectors, Section 2.3.2 ChaCha20 block
+     vector, Appendix A.1 block vectors, Section 2.5.2 Poly1305 vector and
+     Appendix A.3 vectors 1..11, Appendix A.4 one-time-key vectors, Section 2.8.2
+     `AEAD_CHACHA20_POLY1305` encryption vector (key, nonce, 12-byte AAD, plaintext,
+     ciphertext, tag `1ae10b594f09e26a7e902ecbd0600691`, one-time key), and
+     Appendix A.5.1 decryption vector. RFC 8439 is an IETF Informational
+     specification (RFC Editor / IETF Trust).
+   - Additional standalone Poly1305 upstream test vectors from RustCrypto
+     `poly1305/tests/lib.rs` (`tests` in `poly1305` 0.9.1, dual `MIT OR Apache-2.0`,
+     MIT chosen; copyright `Copyright (c) 2015-2026 The RustCrypto Project
+     Developers`): NaCl test vector, poly1305-donna self-test 1 and self-test 2,
+     draft-agl TLS ChaCha20-Poly1305 Poly1305 test vector (`"this is 32-byte key
+     for Poly1305"`), and padded AAD Poly1305 vector (`ada56caa480fe6f5067039244a3d76ba`).
+     Used in whitebox tests (`wbvectors_wbtest.mbt`).
+   - Remaining expected ciphertext/tag/SHA-256 values in `vectors_test.mbt`,
+     `wbvectors_wbtest.mbt`, doc comments, README files, and `benchmark_wbtest.mbt`
+     were generated offline by a self-contained pure-Python big-integer and 32-bit
+     bitwise RFC 8439 oracle written for this port (ChaCha20 rounds, Poly1305 mod
+     `2^130 - 5`, `r` clamping, `pad16`, LE64 lengths, counter 0 OTK and counter 1
+     payload) and cross-checked offline against Python `cryptography`'s
+     `ChaCha20Poly1305` implementation (OpenSSL). `cryptography` is not a runtime,
+     build, or test dependency and no `cryptography` source code is included.
+
+MIT license text (identical terms; copyright notices applicable to each adapted
+portion are listed above and repeated below):
+
+Copyright (c) 2019 The RustCrypto Project Developers (chacha20poly1305 0.10.1)
+Copyright (c) 2019-2026 The RustCrypto Project Developers (chacha20 0.10.2)
+Copyright (c) 2015-2026 The RustCrypto Project Developers (poly1305 0.9.1, tests)
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR
+PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF
+CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.

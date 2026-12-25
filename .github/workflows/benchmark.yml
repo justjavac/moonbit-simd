@@ -42,6 +42,16 @@ on:
           - aes
           - sha512
           - sha3
+          - blake2s
+          - sha1
+          - md5
+          - chachapoly
+          - argon2
+          - scrypt
+          - pbkdf2
+          - inflate
+          - bitunpack
+          - crc32c
       libraries:
         description: Optional comma-separated library names to measure (overrides scope)
         type: string

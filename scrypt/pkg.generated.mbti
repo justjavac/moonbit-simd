@@ -1,0 +1,26 @@
+// Generated file, DON'T EDIT IT
+package "justjavac/scrypt"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn key(BytesView, BytesView, n? : Int32, r? : Int32, p? : Int32, out_len? : Int32, simd? : Bool) -> Bytes raise ScryptError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror ScryptError {
+  InvalidN(n~ : Int32)
+  InvalidR(r~ : Int32)
+  InvalidP(p~ : Int32)
+  InvalidKeyLength(length~ : Int32)
+}
+pub fn ScryptError::to_string(Self) -> String
+pub impl Show for ScryptError
+
+// Types and methods
+
+// Type aliases
+
+// Traits

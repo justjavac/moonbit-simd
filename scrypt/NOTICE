@@ -1,0 +1,79 @@
+justjavac/scrypt provenance and attribution
+=====================================
+
+Project license: MIT (see LICENSE; Copyright (c) 2026 justjavac).
+
+Upstream reference and algorithm provenance:
+- Package / library: scrypt (RustCrypto password-hashes workspace)
+- Version / tag: 0.12.0 (tag scrypt-v0.12.0)
+- Repository: https://github.com/RustCrypto/password-hashes
+- Path in VCS: scrypt
+- Revision (commit): a795bf6f2dea6b9700fcc78f82a2ceaa19f36da7
+- Upstream license selected: MIT (license text in LICENSE-MIT; copyright
+  (c) 2021-2026 The RustCrypto Project Developers)
+- Production code in this module is pure MoonBit; no C, C++, Rust, assembly,
+  FFI bindings, native stubs, or native-library dependencies are included.
+
+Exact upstream source files and algorithms adapted (all inside scrypt/):
+
+1. `scrypt/src/lib.rs` (upstream `lib.rs`) -> `api.mbt`
+   - RFC 7914 scrypt derivation composition: initial
+     `PBKDF2-HMAC-SHA256(password, salt, c=1, dkLen=128*r*p)` into `B`, sequential
+     `ROMix` over each of the `p` `128*r`-byte chunks with one arena allocated per
+     `key` derivation and reused across chains (upstream `romix_sequential`
+     non-`parallel` driver), and final `PBKDF2-HMAC-SHA256(password, B, c=1,
+     dkLen=out_len)`. Public parameter validation raises typed `ScryptError`
+     instead of upstream `Params` panics; MoonBit parameter bounds and caps are
+     documented in `api.mbt` and `README.md`.
+
+2. `scrypt/src/romix.rs` (upstream `romix.rs`) -> `romix.mbt`
+   - `scrypt_ro_mix` two-pass structure: pass 1 stores `V[j] = X` and computes
+     `X = BlockMix(X)`; pass 2 computes `j = Integerify(X) mod n` via the
+     low-32-bit little-endian mask `lo_u32 & (n - 1)` (upstream comment explains
+     power-of-two `n - 1` bitmask equivalence) and XORs `X` with `V[j]` before
+     `BlockMix`.
+   - MoonBit port keeps canonical RFC 7914 byte layout in `B` and `V` instead of
+     upstream's in-place whole-block `shuffle_in`/`shuffle_out` permutation;
+     pivot packing/unpacking is done per sub-block inside `block_mix_simd`.
+
+3. `scrypt/src/block_mix/soft.rs` (upstream `block_mix/soft.rs`) -> `scalar.mbt`
+   - `scrypt_block_mix` chaining `X = Salsa20/8(X xor B_i)` and RFC 7914 section 5
+     even-then-odd output placement (`pos = (i/2)*64` for even `i`, and
+     `(i/2)*64 + input.len()/2` for odd `i`, i.e.
+     `Y_0, Y_2, ..., Y_{2r-2}, Y_1, Y_3, ..., Y_{2r-1}`).
+   - Salsa20/8 core (`salsa8_inplace`) implements RFC 7914 section 3 four double
+     rounds (column quarter rounds with rotation offsets 7, 9, 13, 18 and row
+     quarter rounds, plus feedforward addition) directly on `UInt32` locals.
+
+4. `scrypt/src/block_mix/sse2.rs` and `scrypt/src/block_mix/simd128.rs` ->
+   `simd.mbt`
+   - `scrypt_block_mix` four-vector `i32x4` state layout `a, b, c, d` loaded from
+     the pivoted last 64-byte sub-block, XOR with each input chunk, saved initial
+     vectors (`saves`) for feedforward addition, 8 iterations of the four
+     add-rotate-xor steps with rotation offsets 7, 9, 13, 18 and lane permutes
+     corresponding to `_mm_shuffle_epi32` immediates `0x39` (d), `0x4E` (c),
+     `0x93` (b) and the `(b, d) = (d, b)` swap, and canonical even/odd `pos`
+     output placement.
+   - Native lane permutes use overlapping 16-byte `v128_store` + offset
+     `v128_load` in a preallocated 32-byte scratch buffer and canonical packing
+     uses `PIVOT_ABCD` in a 64-byte scratch buffer, avoiding SSSE3 byte shuffles
+     on baseline x86-64. `simd128.rs` Wasm SIMD128 equivalents map to the same
+     `moonbitlang/core/simd` `i32x4` intrinsics.
+
+5. `scrypt/src/block_mix/pivot.rs` (`PIVOT_ABCD`) -> `constants.mbt` and `simd.mbt`
+   - Exact `PIVOT_ABCD` table `[0, 5, 10, 15, 4, 9, 14, 3, 8, 13, 2, 7, 12, 1, 6, 11]`
+     placing canonical Salsa20 word `PIVOT_ABCD[k]` at pivoted slot `k`. Because
+     two applications of the `sse2.rs` lane permutation restore `(a, b, c, d)`
+     positions and Salsa20/8 runs four double rounds (eight iterations), the
+     state after 8 rounds is back in `PIVOT_ABCD` positions, so output unpack
+     applies `PIVOT_ABCD` directly and upstream `INVERSE_PIVOT_ABCD` is not
+     stored as a separate table.
+
+SHA-256, HMAC, and PBKDF2 constants and structure:
+- `sha256.mbt` and `constants.mbt` implement FIPS 180-4 SHA-256 (64 compression
+  rounds, 8-word IV) and RFC 2104 HMAC-SHA256 with precomputed `ipad`/`opad`
+  chaining states, plus RFC 8018 / RFC 7914 PBKDF2 (`c = 1` for scrypt). The
+  standard FIPS 180-4 `SHA256` IV (`6a09e667..5be0cd19`) and 64 round constants
+  (`428a2f98..c67178f2`) were cross-checked against `SHA256_RK` and `H256_256` in
+  RustCrypto `sha2` `src/consts.rs` (also dual-licensed MIT OR Apache-2.0; MIT
+  terms apply). Those constants are standard published FIPS values.

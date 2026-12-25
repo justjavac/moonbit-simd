@@ -101,7 +101,8 @@ async fn main {
       "wc", "bytecount", "string", "pinyin", "hex", "xxhash", "blake3", "chacha20",
       "csv", "simsort", "levenshtein", "jsonscan", "transcode", "hashbrown", "lz4",
       "blake2", "sha256", "adler32", "varint", "snappy", "poly1305", "aes", "sha512",
-      "sha3",
+      "sha3", "blake2s", "sha1", "md5", "chachapoly", "argon2", "scrypt", "pbkdf2",
+      "inflate", "bitunpack", "crc32c",
     ].contains(module_dir) else {
       fail("Expected a configured workspace library: " + module_dir)
     }

@@ -4836,7 +4836,8 @@ fn pg(
 let port_module_dirs : Array[String] = [
   "hex", "xxhash", "blake3", "chacha20", "csv", "simsort", "levenshtein", "jsonscan",
   "transcode", "hashbrown", "lz4", "blake2", "sha256", "adler32", "varint", "snappy",
-  "poly1305", "aes", "sha512", "sha3",
+  "poly1305", "aes", "sha512", "sha3", "blake2s", "sha1", "md5", "chachapoly", "argon2",
+  "scrypt", "pbkdf2", "inflate", "bitunpack", "crc32c",
 ]
 
 ///|
@@ -4867,6 +4868,16 @@ fn port_spec(dir : String) -> PortSpec raise {
     "aes" => aes_port_spec()
     "sha512" => sha512_port_spec()
     "sha3" => sha3_port_spec()
+    "blake2s" => blake2s_port_spec()
+    "sha1" => sha1_port_spec()
+    "md5" => md5_port_spec()
+    "chachapoly" => chachapoly_port_spec()
+    "argon2" => argon2_port_spec()
+    "scrypt" => scrypt_port_spec()
+    "pbkdf2" => pbkdf2_port_spec()
+    "inflate" => inflate_port_spec()
+    "bitunpack" => bitunpack_port_spec()
+    "crc32c" => crc32c_port_spec()
     other => fail("Unknown port report spec: \{other}")
   }
 }
@@ -7664,6 +7675,1796 @@ fn sha3_port_spec() -> PortSpec {
     param_meaning: "input view byte offset in backing Bytes (0 or 1) for hash-* cases; number of messages N in the batch (16, 64, or 256, each of byte length size / N) for batch-* cases; pre-sliced write chunk byte size (4096 or 16384) for stream-* cases",
     method_text: "Ports **FIPS 202 SHA3-256** (rate 136 bytes, capacity 512 bits, domain byte `0x06`, 24 rounds of `Keccak-f[1600]`) after XKCP (`KeccakP-1600-times2/SIMD128` dual-instance permutation and `KeccakP-1600` `ref-64bits` scalar permutation, CC0 files). **Actual permutation dispatch:** single-stream `hash` and `Hasher` use the **scalar** `UInt64` Keccak permutation on **all backends for both `simd=false` and `simd=true`** (local measurements found single-stream `V128` permutation ~1.5-2x slower than scalar, so single-stream intentionally does not vectorize); therefore `hash-*` and `stream-*` run the same scalar permutation for `own-scalar` and `own-simd`. Only `hash_many(simd=true)` on `native`/`wasm` uses paired dual-instance `V128` (`i64x2`, lane 0 = message A, lane 1 = message B) permutations (`keccak_times2`) on the **common full 136-byte block prefix** `common = min(a.length()/136, b.length()/136)` of each message pair; it then extracts lane states into two scratch arrays and finishes remaining full blocks, the padded final block, and squeeze **scalarly per message** (odd trailing message also scalar). On `wasm-gc`/`js` `hash_many(simd=true)` uses the scalar fill loop. Labels are `own-scalar` (`simd=false`), `own-simd` (`simd=true`), and `core` (bundled `moonbitlang/core/crypto/sha3`: `sum256` one-shot, `Sha3::new256()`/`update`/`finish` streaming where core `finish` uses `finish_copy` so non-consuming, and `core_hash_many` looping `@core_sha3.sum256` into a fresh `Array[Bytes]` for `batch-*`). `batch-*` compares fresh output arrays and fresh per-message digest `Bytes` allocations symmetrically inside timing (`<size>` total input bytes, `<param>` message count `N`, fixed message length `size / N` per batch case); `<param>` is view byte offset for `hash-*` and chunk byte size for `stream-*`. Hash and stream expected values are verified outside timing against offline Python `hashlib.sha3_256` digests, and timed outputs are kept via a dedicated `@bench` keep sink. Snapshot provenance: all three OS records in this report come from one complete single-library workflow_dispatch run 51731325513 (run_id 51731325513 shown above), run_attempt 1, source_commit 1e3deb5cf2f1bd126645176ae8787510bf4b91ae, with Measure (linux/macos/windows) and Generate module reports all success. The five batch-6 modules were measured in separate per-module CI runs to stay within runner queue limits, so run_id differs across the five modules while each module's own snapshot is internally one run, one attempt, one commit.",
     bottleneck_text: "Ratios are 3-OS medians of unrounded mean-time ratios (`SIMD/scalar` = `own-scalar` / `own-simd` time; `best-ours vs core` = `core` time / best `own-*` time, **above 1 = ours/SIMD faster**). **Runner noise caveat for this snapshot:** `linux` has **0/36** CV >= 5% cases on `native`/`wasm`/`wasm-gc` and `windows` has 0-1/36 on those backends, whereas **`macos` has 36/36 CV >= 5% on `native`/`wasm`/`wasm-gc` and 31/36 on `js`** (shared `Apple M1 (Virtual)` VM contention; e.g. macOS `batch-64x1k` `own-simd` CV 15.9%, `hash-1m` 9.8%). Conclusions below therefore prioritize the clean Linux and Windows measurements and cite macOS medians only with that caveat.\n\n**First, understand what `simd=true` actually does here:** single-stream `hash` and `Hasher` deliberately run the **scalar permutation on all backends for both `simd=false` and `simd=true`** (single-stream `V128` was ~1.5-2x slower locally). Only `hash_many(simd=true)` on `native`/`wasm` uses dual-message `times2` `V128` permutations, and only over each pair's shared full 136-byte blocks.\n\n**`hash-*` and `stream-*` (`SIMD/scalar` ~1.0 by design; parity with `core`).**\n- `SIMD/scalar` 3-OS medians are **0.99-1.00 on native/wasm** and **~1.00 on `wasm-gc`** for every `hash-*` and `stream-*` case (the same scalar permutation is called; small `js` medians like `hash-empty` 1.05 / `stream-64k` 1.08 are code-layout noise on scalar fallback).\n- Against `core` `crypto/sha3`, `best-ours` on `hash-*` medians are **0.97-0.98 native** (Linux/Windows ~0.97-0.99), **0.96-1.03 wasm** (Linux/Windows mostly 0.95-0.99), **1.02-1.05 wasm-gc**, and **0.99-1.00 js**; `stream-*` medians are **0.98-1.00 native**, **0.95-0.98 wasm** (slightly trailing `core` by ~2-5% on wasm bulk streams), **1.02-1.04 wasm-gc**, **1.01-1.03 js**. This is near parity because `core` SHA3 is also a scalar `UInt64` sponge without hardware SHA-3 instructions (and both read native lanes bytewise to avoid C alignment UB); our single-stream path offers **no SIMD speedup over scalar or over `core`**.\n\n**Where `hash_many` SIMD works: only multi-block messages sharing enough 136-byte blocks (`batch-64x1k`).**\n- `batch-64x1k` (64 messages x 1 KiB, so `fa = fb = 7` full 136 B blocks shared per pair) is the one group with clean, consistent SIMD speedups on Linux and Windows: `SIMD/scalar` = **1.07 Linux native / 1.03 Windows native** (CV 0.1-0.3%; 3-OS median 1.07) and **1.13 Linux wasm / 1.29 Windows wasm** (CV 0.1-0.6%; 3-OS median 1.20).\n- Even our scalar `hash_many` beats `core`'s `sum256` loop on small batches: `sc_vs_ref` (`core` / `own-scalar`) medians on `batch-small` are **1.05 native / 1.10 wasm**, and on `batch-64x64` **1.13 native / 1.08 wasm** (Linux/Windows 1.03-1.19x native, 1.05-1.10x wasm at CV < 1.7%). Cause: `core` `sum256` constructs a fresh `Sponge` (allocating `Sponge` struct and its 25-word `state` `FixedArray[UInt64]`) on every message, while `hash_many_scalar_fill` allocates **one 25-word scratch array per `hash_many` call** and reuses it across all messages (`hash_with_scratch`), allocating only the required fresh 32-byte digest `Bytes` per output (symmetric with `core`'s fresh output). On `batch-64x1k` `best-ours vs core` 3-OS medians reach **1.05 native / 1.14 wasm** (Windows wasm ~1.25x).\n\n**Weak cases where `hash_many` SIMD is slower or does not help, and exact causes.**\n1. **Short-message batches `< 136` bytes (`batch-small` 32 B, `batch-64x64` 64 B, `batch-256x64` 64 B) run ZERO shared vector permutations yet still pay vector pair overhead - so `simd=true` is consistently slower than `own-scalar`.** For these messages `fa = fb = 0` and `common = 0`, so the `while blk < common` loop in `hash_pair_simd_into` executes **zero `keccak_times2` calls**. Nevertheless, for every pair it still: zeroes 25 `V128` slots in `sv`, executes **50 `i64x2_extract_lane` + 50 `FixedArray` stores** into `st_a`/`st_b`, and then calls scalar `finish_scalar_into` twice (scalar tail absorb + scalar padded final permutation + squeeze). Clean low-CV Linux/Windows `SIMD/scalar` on these three groups is **0.95-0.99 native** (`batch-small` 0.95 Windows / 0.97 Linux at CV 0.4-1.9%; `batch-64x64` 0.96-0.98) and **0.92-0.95 `wasm`** (`batch-small` **0.92 on both Linux and Windows** - 7.35 -> 7.96 us on Linux, CV 0.6%/0.4%; `batch-64x64` 0.95 Linux / 0.94 Windows; `batch-256x64` 0.95 Linux / 0.93 Windows). So for batches of `< 136 B` messages `hash_many(..., simd=false)` is the faster choice on `native`/`wasm`. Against `core`, these short-batch cases still land around **1.03-1.13x** (3-OS median `best-ours vs core` 1.05-1.13 native, 1.08-1.10 wasm on `batch-small`/`batch-64x64`) thanks to the scratch-array reuse described above, not SIMD.\n2. **Even on `batch-64x1k` the `times2` speedup is modest (1.03-1.29x, not 2x).** Three reasons: (a) only **two** independent messages share a `V128` (`i64x2` 64-bit lanes = 2 states per pass); (b) portable `V128` lacks a native 64-bit rotate instruction on SSE2/Wasm, so every Keccak lane rotation in `keccak_times2` expands to **`i64x2_shl` + `i64x2_shr_u` + `v128_or_`** (3 vector ops per rotate vs one scalar `rol` instruction on native); (c) shared vectorization covers only the common 7-block prefix, after which each pair pays **50 lane extractions + 50 state stores** plus scalar tail/padding permutations and squeezes per message.\n3. **Non-SIMD backends and noisy macOS batch numbers.** On `wasm-gc` and `js`, `hash_many(simd=true)` runs the scalar fill loop, so `batch-*` `SIMD/scalar` is ~1.00 on `wasm-gc` (0.99-1.16 per-OS scatter within macOS CV noise; 3-OS medians 1.00-1.01) and ~0.99-1.03 on `js` (js CV >= 5% on 31/36 macOS and 11/36 Windows cases). `best-ours vs core` on non-SIMD `batch-*` is near parity (**1.04-1.06 `wasm-gc`**, **0.98-1.03 `js`**). On `macos` `batch-64x1k` `SIMD/scalar` median reads 1.54 (and `batch-256x64` reads 0.84), but all of those macOS cases exceed CV 5% (15.9% on `batch-64x1k` `own-simd`), so they are not reliable estimates of steady-state speedup - use Linux/Windows clean ratios above.",
+    groups,
+  }
+}
+
+///|
+/// PortSpec for the `blake2s` port benchmark report.
+fn blake2s_port_spec() -> PortSpec {
+  let impls = ["own-scalar", "own-simd", "mooncrypt"]
+  let groups : Array[PortGroup] = []
+  groups.push(
+    pg(
+      "hash-empty",
+      0,
+      0,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="BLAKE2s unkeyed hash-empty, 0 input bytes (ns)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-64",
+      64,
+      0,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="BLAKE2s hash-64, 64 input bytes (ns)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-1k",
+      1024,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=1024,
+      show=false,
+      title="BLAKE2s hash-1k (1024 bytes)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-4k-off1",
+      4096,
+      1,
+      impls,
+      unit="GiB/s",
+      bytes=4096,
+      show=true,
+      title="BLAKE2s hash-4k-off1, 4096 bytes at offset 1 (GiB/s)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-64k",
+      65536,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=false,
+      title="BLAKE2s hash-64k (64 KiB)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-1m",
+      1048576,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=1048576,
+      show=true,
+      title="BLAKE2s hash-1m, 1 MiB input (GiB/s)",
+    ),
+  )
+  groups.push(
+    pg(
+      "keyed-64k",
+      65536,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=true,
+      title="BLAKE2s keyed-64k (32-byte key, 64 KiB input, GiB/s)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-out16-64k",
+      65536,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=false,
+      title="BLAKE2s out16-64k (16-byte digest)",
+    ),
+  )
+  groups.push(
+    pg(
+      "stream-64k",
+      65536,
+      1024,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=false,
+      title="BLAKE2s stream-64k 1024-byte writes",
+    ),
+  )
+  groups.push(
+    pg(
+      "stream-64k",
+      65536,
+      4096,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=true,
+      title="BLAKE2s stream-64k, 4096-byte writes (GiB/s)",
+    ),
+  )
+  groups.push(
+    pg(
+      "stream-small-chunks",
+      65536,
+      64,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=true,
+      title="BLAKE2s stream-small-chunks, 64-byte writes (GiB/s)",
+    ),
+  )
+  groups.push(
+    pg(
+      "stream-1m",
+      1048576,
+      16384,
+      impls,
+      unit="GiB/s",
+      bytes=1048576,
+      show=false,
+      title="BLAKE2s stream-1m 16384-byte writes",
+    ),
+  )
+  {
+    dir: "blake2s",
+    title: "BLAKE2s hashing and keyed hashing ported from RustCrypto blake2 (u32x4 SIMD)",
+    case_count: 36,
+    upstream: {
+      "package": "RustCrypto blake2 (blake2s)",
+      "version": "0.10.6",
+      "repository": "https://github.com/RustCrypto/hashes",
+      "path_in_vcs": "blake2",
+      "revision": "1f727ce37ff40fa0cce84eb8543a45bdd3ca4a4e",
+      "license": "MIT",
+      "timed": false,
+    },
+    comparisons: [
+      {
+        "label": "mooncrypt",
+        "package": "moonbitstack/mooncrypt/hash/blake2",
+        "version": "0.5.2",
+        "license": "Apache-2.0",
+        "api": "hash(msg, kind=Blake2s, len=out_len, key=key) and Hasher::new(kind=Blake2s, len=out_len, key=key)/write/finish (finish is non-consuming on local copies in mooncrypt)",
+      },
+    ],
+    size_meaning: "input view byte length (uncompressed message bytes) for hash-*/keyed-* and total message bytes across pre-sliced write chunks for stream-*",
+    param_meaning: "view byte offset in backing Bytes (0 or 1) for hash-*/keyed-*, and target write chunk byte size (1024, 4096, 64, or 16384) for stream-*",
+    method_text: "Ports unkeyed and keyed **BLAKE2s** (RFC 7693: 64-byte blocks, 8x32-bit state, 10 rounds with 16/12/8/7-bit rotations, output length `out_len` 1..32 default 32, parameter block XOR `0x01010000 ^ (key_len << 8) ^ out_len`, non-empty key zero-padded to a 64-byte first block; keyed empty message compresses that key block as final with `t=64`, non-empty compresses it non-final before message blocks) after RustCrypto `blake2` 0.10.6 `u32x4` row kernel (`src/simd.rs`, `src/simd/simd_opt/u32x4.rs`, `src/macros.rs`, tag `blake2-v0.10.6`, commit `1f727ce37ff40fa0cce84eb8543a45bdd3ca4a4e`). Labels are `own-scalar` (`simd=false`, scalar `UInt32` 10-round kernel on all backends), `own-simd` (`simd=true`: on `native` and `wasm` runs the `V128` `i32x4` `u32x4` row kernel for **every** compressed block, including non-final full blocks, buffered full blocks, and the final zero-padded block, with **no byte-length cutoff and no scalar tail-block fallback**; on `wasm-gc`/`js` falls back to the scalar kernel), and `mooncrypt` (`moonbitstack/mooncrypt/hash/blake2@0.5.2` `hash` and `Hasher`, all non-raising, called with explicit `kind=Blake2s`, `len=out_len`, `key=key`). SIMD row permutes on `native` use `i64x2` lane extract/splat/replace and shifts (no SSSE3 `pshufb` or `swizzle`); `wasm` uses `i8x16.shuffle` in a `wasm`-only target file. Public one-shot `hash(input, out_len~, key~, simd~)` (keyed iff `key` non-empty; `out_len=0` raises `InvalidOutputLength` whereas mooncrypt `len=0` means default 32, and benchmarks never pass `out_len=0`) is used for `hash-*`/`keyed-*` allocating fresh digest `Bytes` per call: `out_len=32` except `hash-out16-64k` (`out_len=16`), a fixed 32-byte key only on `keyed-64k` (others unkeyed); `hash-empty` and `hash-64` are reported in ns. `stream-*` pre-slices chunks outside timing and constructs a fresh `Blake2s` / mooncrypt `Hasher` inside each timed callback for every label, writes all pre-sliced chunks (chunk size `<param>`: `1024`, `4096`, `64`, or `16384` bytes), and finalizes once (`digest()` non-consuming on local copies for ours, non-consuming `finish()` on local copies for mooncrypt). Throughput GiB/s counts uncompressed input bytes (`byte_count=size`). Results are kept via a dedicated `@bench` keep sink; `verify()` runs outside timing in both the non-bench inventory test and before each timed `bench` and checks all three digests equal offline Python `hashlib.blake2s` expected hex.",
+    bottleneck_text: "Initial qualitative notes (measured CI ratios and verified root causes are filled after CI snapshot runs): BLAKE2s `u32x4` row SIMD vectorizes four 32-bit state words per vector across the 10 rounds using `i32x4` lane adds and 16/8/7/12-bit rotates; SSE2 baseline rotates avoid SSSE3 `pshufb` byte shuffles (using shift/or or SSE2 lane permutes). Short inputs pay fixed parameter-block initialization and final-block setup; tiny-chunk streaming reloads buffered state or copies into the pending 64-byte block buffer. `mooncrypt` scalar Narrow BLAKE2s uses local loops and allocates buffers in finish; exact ratios and causes are recorded from CI results.",
+    groups,
+  }
+}
+
+///|
+/// PortSpec for the `sha1` port benchmark report.
+fn sha1_port_spec() -> PortSpec {
+  let impls = ["own-scalar", "own-simd", "core"]
+  let groups : Array[PortGroup] = []
+  groups.push(
+    pg(
+      "hash-empty",
+      0,
+      0,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="SHA-1 hash-empty, 0 input bytes (ns)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-64",
+      64,
+      0,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="SHA-1 hash-64, 64 input bytes (ns)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-1k",
+      1024,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=1024,
+      show=false,
+      title="SHA-1 hash-1k (1024 bytes)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-1k-off1",
+      1024,
+      1,
+      impls,
+      unit="GiB/s",
+      bytes=1024,
+      show=true,
+      title="SHA-1 hash-1k-off1, 1024 bytes at offset 1 (GiB/s)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-64k",
+      65536,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=false,
+      title="SHA-1 hash-64k (64 KiB)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-1m",
+      1048576,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=1048576,
+      show=true,
+      title="SHA-1 hash-1m, 1 MiB input (GiB/s)",
+    ),
+  )
+  groups.push(
+    pg(
+      "batch-small",
+      512,
+      16,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="SHA-1 batch-small (16 messages x 32 B, ns per batch)",
+    ),
+  )
+  groups.push(
+    pg(
+      "batch-64x64",
+      4096,
+      64,
+      impls,
+      unit="GiB/s",
+      bytes=4096,
+      show=true,
+      title="SHA-1 batch-64x64 (64 messages x 64 B, GiB/s)",
+    ),
+  )
+  groups.push(
+    pg(
+      "batch-256x64",
+      16384,
+      256,
+      impls,
+      unit="GiB/s",
+      bytes=16384,
+      show=false,
+      title="SHA-1 batch-256x64",
+    ),
+  )
+  groups.push(
+    pg(
+      "batch-64x1k",
+      65536,
+      64,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=true,
+      title="SHA-1 batch-64x1k (64 messages x 1 KiB, GiB/s)",
+    ),
+  )
+  groups.push(
+    pg(
+      "stream-64k",
+      65536,
+      4096,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=false,
+      title="SHA-1 stream-64k 4096-byte writes",
+    ),
+  )
+  groups.push(
+    pg(
+      "stream-1m",
+      1048576,
+      16384,
+      impls,
+      unit="GiB/s",
+      bytes=1048576,
+      show=true,
+      title="SHA-1 stream-1m, 16384-byte writes (GiB/s)",
+    ),
+  )
+  {
+    dir: "sha1",
+    title: "SHA-1 hashing and parallel batch hashing (portable V128 schedule and multi-buffer)",
+    case_count: 36,
+    upstream: {
+      "package": "RustCrypto sha1",
+      "version": "0.10.7",
+      "repository": "https://github.com/RustCrypto/hashes",
+      "path_in_vcs": "sha1",
+      "revision": "0b32162344ab2bbc3749889370927ae49137d4ae",
+      "license": "MIT",
+      "timed": false,
+    },
+    comparisons: [
+      {
+        "label": "core",
+        "package": "moonbitlang/core/crypto/sha1",
+        "version": "bundled with recorded moonc",
+        "license": "Apache-2.0",
+        "api": "sum(BytesView) one-shot and Sha1() with update(BytesView)/finish() non-consuming (finish copies state and buffer in core)",
+      },
+    ],
+    size_meaning: "input view byte length for hash-* cases, total byte count across all messages in the batch (size = N * per-message bytes) for batch-* cases, and total byte count across pre-sliced write chunks for stream-* cases",
+    param_meaning: "input view byte offset in backing Bytes (0 or 1) for hash-* cases, message count N (16, 64, or 256, each message of byte length size / N) for batch-* cases, and pre-sliced write chunk byte size (4096 or 16384) for stream-* cases",
+    method_text: "Ports **SHA-1** (FIPS 180-4: 64-byte blocks, 80 rounds, 20-byte digest, 56-byte padding threshold, 64-bit big-endian bit length) from RustCrypto `sha1` 0.10.7 `compress/soft.rs` round/schedule reference (tag `sha1-v0.10.7`, commit `0b32162344ab2bbc3749889370927ae49137d4ae`) with portable `V128` (`i32x4`) schedule acceleration and 4-way `i32x4` multi-buffer parallel compression. Labels are `own-scalar` (`simd=false`, scalar `UInt32` schedule and 80 rounds everywhere), `own-simd` (`simd=true`), and `core` (bundled `moonbitlang/core/crypto/sha1`: `sum` one-shot, `Sha1()`/`update`/`finish` non-consuming streaming, and a `sum`-per-message loop into a fresh `Array[Bytes]` for `batch-*`). Exact `own-simd` dispatch on `native`/`wasm`: single-stream `hash` and `Hasher` expand message schedule words in 4-word `V128` `i32x4` groups via overlapping `v128_load` windows from private `wbuf` into `wbuf` (lane 3 computed scalarly from the stored `W[s]` word) and execute all 80 rounds on scalar `UInt32` registers for **every full 64-byte block including padded final blocks**, with **no minimum byte-length threshold** and **no `v128_load`/`v128_store` on caller `Bytes`** (no SSSE3 `i8x16_shuffle`/`swizzle` on any backend). `hash_many` on `native`/`wasm` packs complete consecutive groups of 4 messages `inputs[4g..4g+3]` (`g` in `0..N/4`) into four `i32x4` lanes of independent chaining state, runs `max(lane_nblocks)` block steps with masked feed-forward via `v128_bitselect` (finished lanes retain their chaining state while receiving zeroed dummy blocks staged fully each step) and hashes the final `N % 4` messages scalarly, even when the 4 messages have unequal lengths. On `wasm-gc`/`js` `own-simd` is scalar fallback for all APIs. `hash-*` passes borrowed `BytesView` slices (`param` view offset `0` or `1`) and allocates fresh 20-byte digests (`hash-empty` and `hash-64` in ns, others GiB/s of input bytes). `batch-*` has `<size>` total input bytes and `<param>` message count `N` (`size/N` bytes per message: 16x32, 64x64, 256x64, or 64x1024) and allocates fresh output `Array[Bytes]` and digest `Bytes` inside timing for all labels (no byte-length threshold for complete 4-message groups, so `batch-small` of 16 messages runs 4 vector groups). `stream-*` pre-slices chunks outside timing (`<param>` chunk bytes 4096 or 16384), constructs a fresh `Hasher::new` / core `Sha1()` per callback for all labels, writes all chunks, and calls non-consuming `digest()`/`finish()`. Results kept via a dedicated `@bench` keep sink; `verify()` outside timing checks all three labels against offline Python `hashlib.sha1` expected hex.",
+    bottleneck_text: "Initial qualitative notes (measured CI ratios and verified root causes are filled after CI snapshot runs): single-stream SHA-1 rounds are serially chained so only message schedule expansion vectorizes on V128 i32x4 lanes; batch `hash_many` runs 4 independent SHA-1 states in 4 i32x4 lanes where rotations are shift/or on vectors. Core `crypto/sha1` uses straight-line scalar UInt32 compression with direct Bytes block reads. Exact backend ratios and weak cases are recorded from CI results.",
+    groups,
+  }
+}
+
+///|
+/// PortSpec for the `md5` port benchmark report.
+fn md5_port_spec() -> PortSpec {
+  let impls = ["own-scalar", "own-simd", "core"]
+  let groups : Array[PortGroup] = []
+  groups.push(
+    pg(
+      "hash-empty",
+      0,
+      0,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="MD5 hash-empty, 0 input bytes (ns)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-64",
+      64,
+      0,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="MD5 hash-64, 64 input bytes (ns)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-1k",
+      1024,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=1024,
+      show=false,
+      title="MD5 hash-1k (1024 bytes)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-1k-off1",
+      1024,
+      1,
+      impls,
+      unit="GiB/s",
+      bytes=1024,
+      show=true,
+      title="MD5 hash-1k-off1, 1024 bytes at offset 1 (GiB/s)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-64k",
+      65536,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=false,
+      title="MD5 hash-64k (64 KiB)",
+    ),
+  )
+  groups.push(
+    pg(
+      "hash-1m",
+      1048576,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=1048576,
+      show=true,
+      title="MD5 hash-1m, 1 MiB input (GiB/s)",
+    ),
+  )
+  groups.push(
+    pg(
+      "batch-16x64",
+      1024,
+      16,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="MD5 batch-16x64 (16 messages x 64 B, ns per batch)",
+    ),
+  )
+  groups.push(
+    pg(
+      "batch-64x64",
+      4096,
+      64,
+      impls,
+      unit="GiB/s",
+      bytes=4096,
+      show=true,
+      title="MD5 batch-64x64 (64 messages x 64 B, GiB/s)",
+    ),
+  )
+  groups.push(
+    pg(
+      "batch-256x64",
+      16384,
+      256,
+      impls,
+      unit="GiB/s",
+      bytes=16384,
+      show=false,
+      title="MD5 batch-256x64",
+    ),
+  )
+  groups.push(
+    pg(
+      "batch-64x1k",
+      65536,
+      64,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=true,
+      title="MD5 batch-64x1k (64 messages x 1 KiB, GiB/s)",
+    ),
+  )
+  groups.push(
+    pg(
+      "stream-64k",
+      65536,
+      4096,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=false,
+      title="MD5 stream-64k 4096-byte writes",
+    ),
+  )
+  groups.push(
+    pg(
+      "stream-1m",
+      1048576,
+      16384,
+      impls,
+      unit="GiB/s",
+      bytes=1048576,
+      show=true,
+      title="MD5 stream-1m, 16384-byte writes (GiB/s)",
+    ),
+  )
+  {
+    dir: "md5",
+    title: "MD5 hashing with 4-way SSE SIMD multi-buffer batch hashing ported from md5-simd",
+    case_count: 36,
+    upstream: {
+      "package": "md5-simd",
+      "version": "0.1.0-commit.2291327a",
+      "repository": "https://github.com/ashbob999/md5-simd",
+      "path_in_vcs": ".",
+      "revision": "2291327a58d2cc3de3ac546bb80df9c2d78c4718",
+      "license": "MIT",
+      "timed": false,
+    },
+    comparisons: [
+      {
+        "label": "core",
+        "package": "moonbitlang/core/crypto/md5",
+        "version": "bundled with recorded moonc",
+        "license": "Apache-2.0",
+        "api": "sum(BytesView) one-shot and Md5() with update(BytesView)/finish() non-consuming (finish copies state and buffer in core)",
+      },
+    ],
+    size_meaning: "input view byte length for hash-* cases, total byte count across all messages in the batch (size = N * per-message bytes) for batch-* cases, and total byte count across pre-sliced write chunks for stream-* cases",
+    param_meaning: "input view byte offset in backing Bytes (0 or 1) for hash-* cases, message count N (16, 64, or 256, each message of byte length size / N) for batch-* cases, and pre-sliced write chunk byte size (4096 or 16384) for stream-* cases",
+    method_text: "Ports **MD5** (RFC 1321: 64-byte blocks, 64 rounds, 16-byte digest, 56-byte padding threshold, 64-bit little-endian bit length) after `ashbob999/md5-simd` commit `2291327a58d2cc3de3ac546bb80df9c2d78c4718` (`source/simd/md5-simd.h`, `md5-simd.cpp`, `simd-functions.h` 128-bit SSE lane layout) for multi-buffer parallel hashing of independent messages. Labels are `own-scalar` (`simd=false`), `own-simd` (`simd=true`), and `core` (bundled `moonbitlang/core/crypto/md5`: `sum`, `Md5()`/`update`/`finish` non-consuming, and a `sum` loop into a fresh `Array[Bytes]` for `batch-*`). Because single-stream MD5 chains serially over blocks and permutes input words without a recurrence schedule, `hash` and `Hasher` run scalar `UInt32` rounds for both `simd` values on every backend; only `hash_many` runs the 4-lane `i32x4` SIMD multi-buffer kernel on `native`/`wasm` when `simd=true` (scalar tail for `N % 4`, scalar fallback on `wasm-gc`/`js`). `hash-*` passes borrowed views (`param` view offset `0` or `1`) and allocates fresh 16-byte digests (`hash-empty` and `hash-64` in ns). `batch-*` `<size>` is total input bytes and `<param>` is message count `N` (`size/N` bytes per message). `stream-*` pre-slices chunks outside timing, constructs fresh hashers per callback for all labels, writes all chunks, and calls non-consuming finalization once. Timed results kept via a dedicated `@bench` keep sink; `verify()` checks against offline Python `hashlib.md5` expected digests outside timing.",
+    bottleneck_text: "Initial qualitative notes (measured CI ratios and verified root causes are filled after CI snapshot runs): MD5 single-stream `SIMD/scalar` is expected near 1.0 by scalar policy while `batch-*` hash_many parallelizes four independent message chains in i32x4 lanes (lane-local rotates/adds/boolean ops, no cross-lane shuffles inside rounds; padded block word staging per 4-message group). Core crypto/md5 uses compact scalar loops. Exact ratios and staging-overhead bottlenecks recorded from CI results.",
+    groups,
+  }
+}
+
+///|
+/// PortSpec for the `chachapoly` port benchmark report.
+fn chachapoly_port_spec() -> PortSpec {
+  let impls = ["own-scalar", "own-simd", "mooncrypt"]
+  let groups : Array[PortGroup] = []
+  groups.push(
+    pg(
+      "seal-empty",
+      0,
+      0,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="ChaCha20-Poly1305 seal-empty, 0-byte plaintext (ns)",
+    ),
+  )
+  groups.push(
+    pg(
+      "seal-64",
+      64,
+      0,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="ChaCha20-Poly1305 seal-64, 64-byte plaintext (ns)",
+    ),
+  )
+  groups.push(
+    pg(
+      "seal-1k",
+      1024,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=1024,
+      show=false,
+      title="ChaCha20-Poly1305 seal-1k",
+    ),
+  )
+  groups.push(
+    pg(
+      "seal-4k-off1",
+      4096,
+      1,
+      impls,
+      unit="GiB/s",
+      bytes=4096,
+      show=true,
+      title="ChaCha20-Poly1305 seal-4k-off1, 4 KiB at offset 1 (GiB/s)",
+    ),
+  )
+  groups.push(
+    pg(
+      "seal-64k",
+      65536,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=false,
+      title="ChaCha20-Poly1305 seal-64k",
+    ),
+  )
+  groups.push(
+    pg(
+      "seal-1m",
+      1048576,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=1048576,
+      show=true,
+      title="ChaCha20-Poly1305 seal-1m, 1 MiB plaintext (GiB/s)",
+    ),
+  )
+  groups.push(
+    pg(
+      "seal-aad13-4k",
+      4096,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=4096,
+      show=false,
+      title="ChaCha20-Poly1305 seal with 13-byte AAD, 4 KiB",
+    ),
+  )
+  groups.push(
+    pg(
+      "open-empty",
+      0,
+      0,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=false,
+      title="ChaCha20-Poly1305 open-empty",
+    ),
+  )
+  groups.push(
+    pg(
+      "open-64",
+      64,
+      0,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=false,
+      title="ChaCha20-Poly1305 open-64",
+    ),
+  )
+  groups.push(
+    pg(
+      "open-1k",
+      1024,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=1024,
+      show=true,
+      title="ChaCha20-Poly1305 open-1k (GiB/s of plaintext bytes)",
+    ),
+  )
+  groups.push(
+    pg(
+      "open-64k",
+      65536,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=false,
+      title="ChaCha20-Poly1305 open-64k",
+    ),
+  )
+  groups.push(
+    pg(
+      "open-aad13-4k",
+      4096,
+      1,
+      impls,
+      unit="GiB/s",
+      bytes=4096,
+      show=true,
+      title="ChaCha20-Poly1305 open with 13-byte AAD at offset 1 (GiB/s)",
+    ),
+  )
+  {
+    dir: "chachapoly",
+    title: "RFC 8439 ChaCha20-Poly1305 AEAD with portable SIMD ChaCha20 block generation",
+    case_count: 36,
+    upstream: {
+      "package": "chacha20poly1305",
+      "version": "0.10.1",
+      "repository": "https://github.com/RustCrypto/AEADs",
+      "path_in_vcs": "chacha20poly1305",
+      "revision": "c5c199953aba561261bed1c55f62b9c19d0f49cf",
+      "license": "MIT",
+      "timed": false,
+    },
+    comparisons: [
+      {
+        "label": "mooncrypt",
+        "package": "moonbitstack/mooncrypt/aead/chachapoly",
+        "version": "0.5.2",
+        "license": "Apache-2.0",
+        "api": "ChaChaPoly::new(key) and seal(nonce~, plain~, aad~)/open(nonce~, cipher~, aad~) (seal non-raising on prevalidated 12-byte nonce, open raises on tag mismatch; both stateless on prebuilt ChaChaPoly)",
+      },
+    ],
+    size_meaning: "original plaintext byte length: for seal-* this is the input view byte length, and for open-* this is the recovered plaintext length while the input ciphertext-plus-tag view length is size + 16 bytes",
+    param_meaning: "input view byte offset in backing Bytes (0 or 1) for every case; AAD byte length is fixed per workload name (0 for seal-*/open-* without aad in the name, 13 for seal-aad13-4k and open-aad13-4k)",
+    method_text: "Ports **RFC 8439 ChaCha20-Poly1305 AEAD** (Section 2.8, 32-byte key, 12-byte nonce, 16-byte tag appended to ciphertext, one-time key from block 0 first 32 bytes, payload ChaCha20 counter starting at 1, MAC over `aad || pad16(aad) || ct || pad16(ct) || le64(aad_len) || le64(ct_len)`, constant-time XOR-fold tag comparison before decrypting) after RustCrypto `chacha20poly1305` 0.10.1 framing (`lib.rs`, `cipher.rs`, tag `chacha20poly1305-v0.10.1`, commit `c5c199953aba561261bed1c55f62b9c19d0f49cf`; ChaCha20 and Poly1305 arithmetic cross-checked against RustCrypto `chacha20` 0.10.2 and `poly1305` 0.9.1 structure, attribution in `NOTICE`). Labels are `own-scalar` (`simd=false`), `own-simd` (`simd=true`), and `mooncrypt` (`moonbitstack/mooncrypt/aead/chachapoly@0.5.2` `ChaChaPoly::new`/`seal`/`open`, stateless on prebuilt instances; `seal` non-raising, `open` raising and called via `try!` on pre-verified fixtures inside non-raising timed closures). Ours `ChaChaPoly` instances (`ChaChaPoly::new(key, simd=...)`) are prebuilt outside timing for all three labels (key schedule copied into fields, no caller key retention). Exact ChaCha20 dispatch: `simd=true` on `native`/`wasm` runs a **lane-parallel 4-block `V128` `i32x4` kernel** (each lane holds the same state-word position of one independent ChaCha20 block, counters `ctr..ctr+3`, 10 double rounds with lane-local shift/OR rotates and no shuffles inside rounds) for **full 256-byte spans** only; `<256`-byte remainder (so `seal-64` and `open-64` run entirely scalar ChaCha20 even for `own-simd`), partial blocks, and block 0 one-time-key generation use scalar ChaCha20 on all backends; `simd=false` on all backends and `simd=true` on `wasm-gc`/`js` use scalar ChaCha20 for all payload bytes. Native output uses lane `extract_lane` and byte assembly (no `v128_load`/`store` on native and no SSSE3 shuffles); `wasm` uses `i8x16.shuffle` 4x4 transpose in a `wasm`-only target file. **Poly1305 is scalar on all backends for both `simd` values** (5x26-bit `UInt64` limbs modulo `2^130-5` with intermediates bounded `< 2^64`, streamed AAD/ciphertext absorb with a 16-byte pending buffer rather than concatenating a MAC buffer, so no V128 speedup comes from Poly1305). `seal-*` times stateless `seal(nonce, view, aad=...)` returning fresh `ciphertext||tag` `Bytes`; `open-*` times stateless `open(nonce, ct_view, aad=...)` verifying tag then returning fresh plaintext `Bytes`. Throughput GiB/s uses original plaintext bytes (`size`, while `open` reads `size+16` input bytes); `param` is view byte offset (`0` or `1`); AAD length is `13` for `*-aad13-4k` and `0` otherwise; `seal-empty`, `open-empty`, `seal-64`, `open-64` are in ns. Results kept via `@bench` keep sink; `verify()` outside timing checks cross-label equality, Python oracle SHA-256 digests of `seal`, roundtrips, RFC 8439 Section 2.8.2 official vector, and tamper rejection on `open-*`.",
+    bottleneck_text: "Initial qualitative notes (measured CI ratios and verified root causes are filled after CI snapshot runs): ChaCha20 keystream generation parallelizes 4 blocks per i32x4 diagonal batch on native/wasm while Poly1305 MAC runs over the produced ciphertext/aad (serial polynomial evaluation unless 4-lane Poly1305 blocks are used); short messages pay fixed one-time-key and tag finalization costs. Open must authenticate before decrypting in both libraries. Exact ratios and bottlenecks recorded from CI results.",
+    groups,
+  }
+}
+
+///|
+/// PortSpec for the `argon2` port benchmark report.
+fn argon2_port_spec() -> PortSpec {
+  let impls = ["own-scalar", "own-simd", "mooncrypt"]
+  let groups : Array[PortGroup] = []
+  groups.push(
+    pg(
+      "argon2id-l1-m32",
+      32,
+      1,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="Argon2id lanes=1 memory=32 KiB passes=1 (ns)",
+    ),
+  )
+  groups.push(
+    pg(
+      "argon2id-l1-m64",
+      64,
+      1,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="Argon2id lanes=1 memory=64 KiB passes=1 (ns)",
+    ),
+  )
+  groups.push(
+    pg(
+      "argon2id-l1-m64",
+      64,
+      3,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=false,
+      title="Argon2id lanes=1 memory=64 KiB passes=3",
+    ),
+  )
+  groups.push(
+    pg(
+      "argon2id-l1-m128",
+      128,
+      1,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="Argon2id lanes=1 memory=128 KiB passes=1 (ns)",
+    ),
+  )
+  groups.push(
+    pg(
+      "argon2id-l2-m64",
+      64,
+      2,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=false,
+      title="Argon2id lanes=2 memory=64 KiB passes=2",
+    ),
+  )
+  groups.push(
+    pg(
+      "argon2id-l4-m64",
+      64,
+      1,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="Argon2id lanes=4 memory=64 KiB passes=1 (ns)",
+    ),
+  )
+  groups.push(
+    pg(
+      "argon2id-l4-m64",
+      64,
+      2,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=false,
+      title="Argon2id lanes=4 memory=64 KiB passes=2",
+    ),
+  )
+  groups.push(
+    pg(
+      "argon2id-l4-m128",
+      128,
+      1,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=false,
+      title="Argon2id lanes=4 memory=128 KiB passes=1",
+    ),
+  )
+  groups.push(
+    pg(
+      "argon2d-l1-m64",
+      64,
+      2,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="Argon2d lanes=1 memory=64 KiB passes=2 (ns)",
+    ),
+  )
+  groups.push(
+    pg(
+      "argon2d-l1-m64",
+      64,
+      1,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=false,
+      title="Argon2d lanes=1 memory=64 KiB passes=1",
+    ),
+  )
+  groups.push(
+    pg(
+      "argon2i-l1-m64",
+      64,
+      3,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="Argon2i lanes=1 memory=64 KiB passes=3 (ns)",
+    ),
+  )
+  groups.push(
+    pg(
+      "argon2i-l2-m64",
+      64,
+      2,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=false,
+      title="Argon2i lanes=2 memory=64 KiB passes=2",
+    ),
+  )
+  {
+    dir: "argon2",
+    title: "Argon2d/i/id password hashing with SSE2 BlaMka SIMD block permutation ported from phc-winner-argon2",
+    case_count: 36,
+    upstream: {
+      "package": "phc-winner-argon2",
+      "version": "0.0.0-commit.f57e61e1",
+      "repository": "https://github.com/P-H-C/phc-winner-argon2",
+      "path_in_vcs": ".",
+      "revision": "f57e61e19229e23c4445b85494dbf7c07de721cb",
+      "license": "CC0-1.0",
+      "timed": false,
+    },
+    comparisons: [
+      {
+        "label": "mooncrypt",
+        "package": "moonbitstack/mooncrypt/kdf/argon2",
+        "version": "0.5.2",
+        "license": "Apache-2.0",
+        "api": "key(password, salt, kind=Argon2d|Argon2i|Argon2id, params=Params::new(memory~, passes~, lanes~), len=32) non-raising (memory in KiB, version 19 / 0x13)",
+      },
+    ],
+    size_meaning: "memory cost parameter `memory` in kibibytes (1024-byte blocks); total memory blocks are rounded down to a multiple of 4*lanes per RFC 9106 / reference argon2",
+    param_meaning: "passes (iteration count) parameter; Argon2 variant (argon2d, argon2i, argon2id), lanes, and fixed out_len=32 bytes are encoded by workload name",
+    method_text: "Ports **Argon2** (RFC 9106, version 19 (`0x13`); `argon2d`, `argon2i`, `argon2id`; BLAKE2b-512 `H0` and BLAKE2b-long `H'`, 1 KiB 128x`UInt64` memory blocks) after official C `phc-winner-argon2` commit `f57e61e19229e23c4445b85494dbf7c07de721cb` (`src/opt.c` and `src/blamka-round-opt.h` BlaMka rounds, `src/core.c`/`src/ref.c` indexing and fill; CC0-1.0 license option, licenses in `LICENSE-CC0`/`LICENSE-UPSTREAM`). Labels are `own-scalar` (`simd=false`), `own-simd` (`simd=true`), and `mooncrypt` (`moonbitstack/mooncrypt/kdf/argon2@0.5.2` non-raising `key(password, salt, kind=..., params=Params::new(memory=..., passes=..., lanes=...), len=32)`). Ours public `hash(password, salt, kind~=..., memory~=..., passes~=..., lanes~=..., out_len~=32, simd~=...)` is called with matching `kind` from workload name (`argon2d`/`argon2i`/`argon2id`), `memory=size` KiB, `passes=param`, `lanes` from workload name (`1`, `2`, or `4`), fixed `out_len=32`, empty `secret`/`ad`, fixed 32-byte password and 16-byte salt views prebuilt outside timing. `memory` values (`32`, `64`, `128` KiB) are exact multiples of `4*lanes` so rounded blocks `m' = 4*lanes*floor(memory/(4*lanes))` equal `memory` on every benchmark case; `H0` hashes the requested `memory` and address input block word 3 holds `m'` per RFC/reference (non-multiple cases covered in cross-checks). SIMD parallelizes **inside each 1 KiB block**; memory lanes execute sequentially within each slice in `pass -> slice -> lane` order (deterministic slice barriers like upstream `fill_memory_blocks_st`), not across SIMD lanes. `simd=true` on `native`/`wasm` uses a `FixedArray[V128]` arena and `i64x2` V128 BlaMka `fill_block` for **every** memory and address block with **no short-input cutoff**: `fBlaMka(x,y) = x + y + 2*(low32(x)*low32(y))` masks both operands with `0xFFFFFFFF` and multiplies with `i64x2_mul` (exact `<2^64` low32 product; `_mm_mul_epu32`/`pmuludq` on SSE2, `i64x2.mul` on Wasm, NEON on ARM64), `32/24/16/63` rotations via `i64x2` shifts/OR, and row/column permutations on `native` via lane extract/splat/replace (no SSSE3 byte shuffle; `wasm` uses `i8x16.shuffle` in a `wasm`-gated helper). `H0` and `H'` BLAKE2b are scalar on all labels/backends. `simd=false` on all backends and `simd=true` on `wasm-gc`/`js` use scalar `UInt64` BlaMka (`UInt64` BigInt on `js`). Timed calls include `H0`, fresh memory arena allocation inside public call for every label, all passes with reference indexing and data-independent address generation where applicable (`argon2i` all passes, `argon2id` pass 0 slices 0 and 1), and `H'` (`ns` per derivation, `bytes=0`). Results kept via `@bench` keep sink; `verify()` outside timing checks all three tags equal each other and embedded Python-oracle expected hex (also checked against mooncrypt's Python reference offline).",
+    bottleneck_text: "Initial qualitative notes (measured CI ratios and verified root causes are filled after CI snapshot runs): Argon2 fill_block dominates cost and BlaMka fBlaMka `a + b + 2*(low32(a)*low32(b))` vectorizes on i64x2 lanes using SSE2 unsigned 32x32->64 multiplies and shift/or rotations; memory indexing and slice/address-block management are scalar and memory bandwidth plus arena zero-initialization/allocation bound large-memory calls. On js UInt64 BigInt makes all scalar/SIMD-fallback labels slow relative to native/wasm; on wasm-gc UInt64 is native i64. Measured ratios and weak cases recorded from CI.",
+    groups,
+  }
+}
+
+///|
+/// PortSpec for the `scrypt` port benchmark report.
+fn scrypt_port_spec() -> PortSpec {
+  let impls = ["own-scalar", "own-simd", "mooncrypt"]
+  let groups : Array[PortGroup] = []
+  groups.push(
+    pg(
+      "scrypt-r1-p1",
+      256,
+      1,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="scrypt n=256 r=1 p=1 (ns per derivation)",
+    ),
+  )
+  groups.push(
+    pg(
+      "scrypt-r1-p1",
+      1024,
+      1,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=false,
+      title="scrypt n=1024 r=1 p=1",
+    ),
+  )
+  groups.push(
+    pg(
+      "scrypt-r4-p1",
+      512,
+      1,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="scrypt n=512 r=4 p=1 (ns per derivation)",
+    ),
+  )
+  groups.push(
+    pg(
+      "scrypt-r4-p1",
+      1024,
+      1,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="scrypt n=1024 r=4 p=1 (ns per derivation)",
+    ),
+  )
+  groups.push(
+    pg(
+      "scrypt-r8-p1",
+      256,
+      1,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=false,
+      title="scrypt n=256 r=8 p=1",
+    ),
+  )
+  groups.push(
+    pg(
+      "scrypt-r8-p1",
+      512,
+      1,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="scrypt n=512 r=8 p=1 (ns per derivation)",
+    ),
+  )
+  groups.push(
+    pg(
+      "scrypt-r4-p2",
+      512,
+      2,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=false,
+      title="scrypt n=512 r=4 p=2",
+    ),
+  )
+  groups.push(
+    pg(
+      "scrypt-r4-p4",
+      256,
+      4,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=false,
+      title="scrypt n=256 r=4 p=4",
+    ),
+  )
+  groups.push(
+    pg(
+      "scrypt-r8-p2",
+      512,
+      2,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=false,
+      title="scrypt n=512 r=8 p=2",
+    ),
+  )
+  groups.push(
+    pg(
+      "scrypt-r2-p1",
+      1024,
+      1,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=false,
+      title="scrypt n=1024 r=2 p=1",
+    ),
+  )
+  groups.push(
+    pg(
+      "scrypt-r4-p1",
+      2048,
+      1,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="scrypt n=2048 r=4 p=1 (ns per derivation)",
+    ),
+  )
+  groups.push(
+    pg(
+      "scrypt-r8-p1",
+      1024,
+      1,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=false,
+      title="scrypt n=1024 r=8 p=1",
+    ),
+  )
+  {
+    dir: "scrypt",
+    title: "scrypt password KDF with SSE2/SIMD128 Salsa20/8 BlockMix ported from RustCrypto scrypt",
+    case_count: 36,
+    upstream: {
+      "package": "scrypt",
+      "version": "0.12.0",
+      "repository": "https://github.com/RustCrypto/password-hashes",
+      "path_in_vcs": "scrypt",
+      "revision": "a795bf6f2dea6b9700fcc78f82a2ceaa19f36da7",
+      "license": "MIT",
+      "timed": false,
+    },
+    comparisons: [
+      {
+        "label": "mooncrypt",
+        "package": "moonbitstack/mooncrypt/kdf/scrypt",
+        "version": "0.5.2",
+        "license": "Apache-2.0",
+        "api": "key(password, salt, params=Params::new(n~, r~, p~), len=32) non-raising RFC 7914 derivation",
+      },
+    ],
+    size_meaning: "scrypt CPU/memory cost parameter N (must be a power of two >= 2); memory arena per parallel block is 128*N*r bytes",
+    param_meaning: "scrypt parallelization parameter p; r is fixed by workload name (r in 1, 2, 4, 8) and out_len=32 bytes is fixed",
+    method_text: "Ports **scrypt** (RFC 7914: initial and final `PBKDF2-HMAC-SHA256` with `c=1`, `p` sequential ROMix chains over `N` blocks of `128*r` bytes with `BlockMix` and Salsa20/8) after RustCrypto `scrypt` 0.12.0 `block_mix/sse2.rs`, `block_mix/simd128.rs`, `pivot.rs`, `romix.rs` and `lib.rs` (`scrypt-v0.12.0`, commit `a795bf6f2dea6b9700fcc78f82a2ceaa19f36da7`). Labels are `own-scalar` (`simd=false`), `own-simd` (`simd=true`), and `mooncrypt` (`moonbitstack/mooncrypt/kdf/scrypt@0.5.2` non-raising `key(password, salt, params=Params::new(n=..., r=..., p=...), len=32)`). Ours public `key(password, salt, n~=..., r~=..., p~=..., out_len~=32, simd~=...)` uses `N=size` (`256..2048` powers of two), `p=param` (`1`, `2`, or `4`), `r` from workload name (`1`, `2`, `4`, or `8`), fixed `out_len=32`, and fixed 28-byte password and 16-byte salt views prepared outside timing. Both implementations keep canonical RFC block layout in `B` and `V`; `own-simd` on `native`/`wasm` runs the V128 BlockMix kernel for **every BlockMix** (`r>=1`, all `N`, all `p`, no threshold): Salsa20/8 uses four `i32x4` vectors in `PIVOT_ABCD` order with shift/OR rotates, and per-sub-block pack/unpack between canonical `B`/`V` and `PIVOT_ABCD` uses bounded scratch stores/loads (`v128_store`/`v128_load` into hoisted buffers, no `i8x16_shuffle`/`swizzle` on native or wasm, zero heap allocation in ROMix). `own-scalar` on all backends and `own-simd` on `wasm-gc`/`js` run scalar `UInt32` BlockMix (`UInt32` words throughout Salsa20/8 and SHA-256 avoid `BigInt` on `js`; `integerify` uses `lo_u32 & (N-1)` for power-of-two `N`). The `p` chains execute sequentially inside `key` for all labels. Timed calls include both `c=1` PBKDF2 rounds (the final PBKDF2 salt is the `128*r*p`-byte `B`), fresh ROMix arena allocation, ROMix loops with `V` stores and pseudo-random `V[integerify(X)]` gather, and final key serialization into fresh `Bytes`, kept via `@bench` keep sink. `verify()` outside timing checks all three labels equal embedded Python `hashlib.scrypt` expected 32-byte hex.",
+    bottleneck_text: "Initial qualitative notes (measured CI ratios and verified root causes are filled after CI snapshot runs): BlockMix Salsa20/8 rounds vectorize naturally on four i32x4 vectors (16 u32 state words) with lane-local shift/or rotates, while ROMix's random-index sequential memory lookups into 128*r-byte blocks serialize each chain and become memory-latency bound at larger N*r. Parallel p chains are independent but executed sequentially inside each timed derivation in both implementations. Measured ratios and memory-bound weak cases recorded from CI.",
+    groups,
+  }
+}
+
+///|
+/// PortSpec for the `pbkdf2` port benchmark report.
+fn pbkdf2_port_spec() -> PortSpec {
+  let impls = ["own-scalar", "own-simd", "core"]
+  let groups : Array[PortGroup] = []
+  groups.push(
+    pg(
+      "pbkdf2-k32",
+      16,
+      32,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="PBKDF2-HMAC-SHA256 iter=16 key_len=32 (ns)",
+    ),
+  )
+  groups.push(
+    pg(
+      "pbkdf2-k32",
+      256,
+      32,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="PBKDF2-HMAC-SHA256 iter=256 key_len=32 (ns)",
+    ),
+  )
+  groups.push(
+    pg(
+      "pbkdf2-k32",
+      1024,
+      32,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=false,
+      title="PBKDF2-HMAC-SHA256 iter=1024 key_len=32",
+    ),
+  )
+  groups.push(
+    pg(
+      "pbkdf2-k64",
+      64,
+      64,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="PBKDF2-HMAC-SHA256 iter=64 key_len=64 (ns)",
+    ),
+  )
+  groups.push(
+    pg(
+      "pbkdf2-k64",
+      256,
+      64,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="PBKDF2-HMAC-SHA256 iter=256 key_len=64 (ns)",
+    ),
+  )
+  groups.push(
+    pg(
+      "pbkdf2-k64",
+      1024,
+      64,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=false,
+      title="PBKDF2-HMAC-SHA256 iter=1024 key_len=64",
+    ),
+  )
+  groups.push(
+    pg(
+      "pbkdf2-k128",
+      64,
+      128,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="PBKDF2-HMAC-SHA256 iter=64 key_len=128 (ns)",
+    ),
+  )
+  groups.push(
+    pg(
+      "pbkdf2-k128",
+      256,
+      128,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=false,
+      title="PBKDF2-HMAC-SHA256 iter=256 key_len=128",
+    ),
+  )
+  groups.push(
+    pg(
+      "pbkdf2-k128",
+      1024,
+      128,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=false,
+      title="PBKDF2-HMAC-SHA256 iter=1024 key_len=128",
+    ),
+  )
+  groups.push(
+    pg(
+      "pbkdf2-k160",
+      256,
+      160,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="PBKDF2-HMAC-SHA256 iter=256 key_len=160 (5 blocks, ns)",
+    ),
+  )
+  groups.push(
+    pg(
+      "pbkdf2-c16-k128",
+      16,
+      128,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=false,
+      title="PBKDF2-HMAC-SHA256 iter=16 key_len=128",
+    ),
+  )
+  groups.push(
+    pg(
+      "pbkdf2-c4096-k64",
+      4096,
+      64,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="PBKDF2-HMAC-SHA256 iter=4096 key_len=64 (ns)",
+    ),
+  )
+  {
+    dir: "pbkdf2",
+    title: "PBKDF2-HMAC-SHA256 with 4-lane multi-buffer V128 SHA-256 block chains",
+    case_count: 36,
+    upstream: {
+      "package": "RustCrypto pbkdf2",
+      "version": "0.12.2",
+      "repository": "https://github.com/RustCrypto/password-hashes",
+      "path_in_vcs": "pbkdf2",
+      "revision": "165f4a8907354e89dbdc0cab0545f4d7fe8a89bd",
+      "license": "MIT",
+      "timed": false,
+    },
+    comparisons: [
+      {
+        "label": "core",
+        "package": "moonbitlang/core/crypto/pbkdf2",
+        "version": "bundled with recorded moonc",
+        "license": "Apache-2.0",
+        "api": "key(@crypto.Sha256, password~, salt~, iter~, key_len~) -> Bytes raise Pbkdf2Error (explicit Sha256 hash argument, non-consuming pure MoonBit HMAC loop)",
+      },
+    ],
+    size_meaning: "PBKDF2 iteration count `iter` (`c` per RFC 8018) applied identically to every derived block chain",
+    param_meaning: "derived key byte length `key_len` (32, 64, 128, or 160 bytes = 1, 2, 4, or 5 SHA-256 32-byte blocks; own-simd on vector backends uses 4-lane V128 groups only when `nblocks >= 4` (`key_len >= 97`) with `nblocks % 4` scalar tail blocks, so `key_len` 32 and 64 run scalar under all three labels)",
+    method_text: "Ports **PBKDF2-HMAC-SHA256** (RFC 8018, `hLen=32`, `BE32(i)` block index from 1, `iter` PRF evaluations per block) following RustCrypto `pbkdf2` 0.12.2 loop semantics (`src/lib.rs`, tag `pbkdf2-v0.12.2`, commit `165f4a8907354e89dbdc0cab0545f4d7fe8a89bd`) and FIPS 180-4 SHA-256 with a portable `V128` (`i32x4`) **4-lane multi-buffer SHA-256** compression kernel that advances four independent PBKDF2 `U` chains simultaneously. Labels are `own-scalar` (`simd=false`), `own-simd` (`simd=true`), and `core` (bundled `moonbitlang/core/crypto/pbkdf2` `key(@core_crypto.Sha256, password=..., salt=..., iter=..., key_len=...)`, raising wrapped in `try!` on pre-verified fixtures inside non-raising timed closures). `<size>` is iteration count `iter` (`16..4096`) and `<param>` is `key_len` (`32`, `64`, `128`, or `160`); fixed 16-byte password and 16-byte salt views are pre-sliced outside timing (both `<= 64` bytes so the HMAC `>64` password prehash branch is not exercised in benchmarks, though it is unit-tested). **Exact `own-simd` dispatch**: on `native`/`wasm` vector groups run only when `nblocks = ceil(key_len/32) >= 4` (`key_len >= 97`), advancing `floor(nblocks/4)` 4-lane `i32x4` groups and `nblocks % 4` scalar tail blocks; when `nblocks < 4` (`key_len <= 96`) `own-simd` runs the pure scalar loop just like `own-scalar`. Therefore in the 12 benchmark shapes V128 runs **only** for `key_len=128` (4 blocks = 1 group, 0 tail) and `key_len=160` (5 blocks = 1 group + 1 scalar tail block), while every `key_len=32` or `key_len=64` shape (`pbkdf2-k32-*`, `pbkdf2-k64-*`, `pbkdf2-c4096-k64`) runs scalar under all three labels. `own-simd` on `wasm-gc`/`js` is scalar fallback. Per call HMAC `ipad`/`opad` midstates are computed once after pad setup; for `U_{k>=2}` and outer PRF on 32-byte messages the fixed single padded block uses `w[8]=0x80000000`, `w[9..14]=0`, `w[15]=0x300` (768 bits) with only `w[0..8]` varying per round; the 64-word SHA-256 schedule expands in `i32x4` with pre-splatted K vectors and zero heap allocation inside `iter` loops. Timed calls include setup, all PRF chains and XOR accumulation, and fresh exact-length `Bytes` output for every label, kept via `@bench` keep sink. `verify()` outside timing checks all three outputs equal embedded Python `hashlib.pbkdf2_hmac('sha256', ...)` expected hex.",
+    bottleneck_text: "Initial qualitative notes (measured CI ratios and verified root causes are filled after CI snapshot runs): PBKDF2 output blocks are independent, so four chains advance in lockstep inside one SHA-256 round loop with 4-lane i32x4 vector operations; gain scales with number of full 4-block groups relative to output key length (key_len=32 = one block never forms a 4-block group so vector path falls back to scalar blocks and SIMD/scalar is ~1.0 there, whereas key_len=128/160 forms full groups). Small iter values amplify fixed setup share. Measured ratios recorded from CI.",
+    groups,
+  }
+}
+
+///|
+/// PortSpec for the `inflate` port benchmark report.
+fn inflate_port_spec() -> PortSpec {
+  let impls = ["own-scalar", "own-simd", "gdeflate"]
+  let groups : Array[PortGroup] = []
+  groups.push(
+    pg(
+      "d-stored-4k",
+      4096,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=4096,
+      show=true,
+      title="DEFLATE stored-block decode 4 KiB (Python zlib level=0, GiB/s of output)",
+    ),
+  )
+  groups.push(
+    pg(
+      "d-fixed-4k",
+      4096,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=4096,
+      show=true,
+      title="DEFLATE fixed-Huffman decode 4 KiB (Z_FIXED, GiB/s of output)",
+    ),
+  )
+  groups.push(
+    pg(
+      "d-text-16k",
+      16384,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=16384,
+      show=false,
+      title="DEFLATE text decode 16 KiB",
+    ),
+  )
+  groups.push(
+    pg(
+      "d-text-64k",
+      65536,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=true,
+      title="DEFLATE text decode 64 KiB (GiB/s of output)",
+    ),
+  )
+  groups.push(
+    pg(
+      "d-zeros-64k",
+      65536,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=true,
+      title="DEFLATE zeros decode 64 KiB (long matches, GiB/s)",
+    ),
+  )
+  groups.push(
+    pg(
+      "d-zeros-1m",
+      1048576,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=1048576,
+      show=true,
+      title="DEFLATE zeros decode 1 MiB (GiB/s of output)",
+    ),
+  )
+  groups.push(
+    pg(
+      "d-random-64k",
+      65536,
+      1,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=true,
+      title="DEFLATE incompressible random decode 64 KiB at offset 1 (GiB/s)",
+    ),
+  )
+  groups.push(
+    pg(
+      "d-mixed-64k",
+      65536,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=false,
+      title="DEFLATE mixed compressible/random decode 64 KiB",
+    ),
+  )
+  groups.push(
+    pg(
+      "d-text-1m",
+      1048576,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=1048576,
+      show=false,
+      title="DEFLATE text decode 1 MiB",
+    ),
+  )
+  groups.push(
+    pg(
+      "d-small-64",
+      64,
+      0,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="DEFLATE decode of 64-byte uncompressed payload (ns per call)",
+    ),
+  )
+  groups.push(
+    pg(
+      "d-small-256",
+      256,
+      0,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=false,
+      title="DEFLATE decode of 256-byte uncompressed payload (ns)",
+    ),
+  )
+  groups.push(
+    pg(
+      "d-text-64k",
+      65536,
+      1,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=true,
+      title="DEFLATE text decode 64 KiB at compressed offset 1 (GiB/s)",
+    ),
+  )
+  {
+    dir: "inflate",
+    title: "Raw DEFLATE (RFC 1951) inflate decompression ported from zlib 1.3.1 with V128 copy",
+    case_count: 36,
+    upstream: {
+      "package": "zlib",
+      "version": "1.3.1",
+      "repository": "https://github.com/madler/zlib",
+      "path_in_vcs": ".",
+      "revision": "51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf",
+      "license": "Zlib",
+      "timed": false,
+    },
+    comparisons: [
+      {
+        "label": "gdeflate",
+        "package": "gaato/deflate",
+        "version": "0.4.1",
+        "license": "Apache-2.0",
+        "api": "decompress(input, max_output=...) raw DEFLATE RFC 1951 decoder (root package `gaato/deflate`, source dir `src`, raises CodecError; non-dictionary default)",
+      },
+    ],
+    size_meaning: "original uncompressed output byte count produced per call (payload bytes for GiB/s throughput on both stored, compressed, and offset views)",
+    param_meaning: "compressed input view byte offset inside prebuilt backing Bytes (0 or 1); compressed fixture generator settings are fixed per workload (stored uses Python zlib level=0, fixed uses Z_FIXED strategy level=6, others Python zlib level=6 over the named deterministic content class)",
+    method_text: "Ports **raw RFC 1951 DEFLATE decompression** (`BFINAL`/`BTYPE` stored `00`, fixed Huffman `01`, dynamic Huffman `10` blocks, two-level canonical Huffman tables ported from zlib `inftrees.c` (`ENOUGH_LENS=852`/`ENOUGH_DISTS=592`), LZ77 back-references, and a **32-bit `UInt32` bit buffer** `hold`/`bits` refilled while `bits < 24` so shifts stay within `0..30` and no `UInt64` BigInt appears on `js`) after `madler/zlib` 1.3.1 (tag `v1.3.1`, commit `51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf`: `inftrees.c`, `inffast.c`, `inflate.c`; zlib license in `LICENSE-ZLIB`). Labels are `own-scalar` (`simd=false`), `own-simd` (`simd=true`), and `gdeflate` (`gaato/deflate@0.4.1` root package raw `decompress`, `source = \"src\"`; the separate `gaato/deflate/zlib` wrapper is not used). **SIMD scope is deliberately narrow**: V128 executes **only in match copy** on `native`/`wasm` when `simd=true`, and only for full 16-byte chunks with `distance == 1` (`i8x16_splat` stores) or `distance >= 16` (`v128_load`/`v128_store` non-overlapping chunks), with exact writes and scalar byte tails. Every other component runs shared code across labels: literals (Huffman lookup + single-byte stores), `2 <= distance <= 15` match copies, scalar match copy for `simd=false`, 32-bit bit-buffer refills, header and Huffman table construction (dynamic tables built per block inside `inflate`, fixed tables built once at module init), and stored-block copies (`blit_from_bytes` for both `simd` modes on all backends). `wasm-gc`/`js` `simd=true` uses scalar match copy via `targets`-gated dispatch files. Ours stops at the first `BFINAL=1` block and ignores final padding bits and trailing whole bytes, whereas `gaato` `decompress` raises `TrailingData` on extra whole bytes; all benchmark streams are clean exact single raw streams verified offline with Python C `zlib` (`eof == True`, `unused_data == b\"\"`, `unconsumed_tail == b\"\"`) so all three decoders succeed and return identical uncompressed bytes. Inputs are Python C `zlib` `compressobj(wbits=-15)` streams (`level=0` for `d-stored-4k` (`BTYPE=0` verified), `Z_FIXED` level 6 for `d-fixed-4k` (`BTYPE=1` verified), `level=6` for text/zeros/random/mixed content) embedded as hex and decoded outside timing. Ours calls `inflate(view, max_output=size, expected_size=size, simd=...)` and `gdeflate` calls `@gdef.decompress(view, max_output=size)` on identical borrowed `BytesView` slices at offset `param` (`0` or `1`; `d-text-64k` appears at both offsets `0` and `1` to measure unaligned compressed-view impact). `<size>` is uncompressed byte count used for GiB/s throughput (`byte_count=size`), while `d-small-64` and `d-small-256` are ns. Results kept via `@bench` keep sink; `verify()` outside timing checks view bounds, surrounding canaries, cross-label equality, and equality to expected uncompressed bytes (`length == size`).",
+    bottleneck_text: "Initial qualitative notes (measured CI ratios and verified root causes are filled after CI snapshot runs): inflate inner loop is bit-serial Huffman decode for literals while match copies and long literal runs benefit from 16-byte V128 bounded copies and 64-bit bit-buffer refills. Zeros/RLE streams are dominated by overlapping match copies (small offsets require overlap-safe replication rather than blind 16-byte loads), random/incompressible streams are literal-decode dominated where per-symbol Huffman lookup dominates, and stored blocks are pure byte copies where bulk blit may beat or tie loops depending on backend. Exact ratios and weak cases recorded from CI.",
+    groups,
+  }
+}
+
+///|
+/// PortSpec for the `bitunpack` port benchmark report.
+fn bitunpack_port_spec() -> PortSpec {
+  let impls = ["own-scalar", "own-simd", "colenc"]
+  let groups : Array[PortGroup] = []
+  groups.push(
+    pg(
+      "unpack",
+      64,
+      12,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="LSB-first bit unpack count=64 width=12 (ns per call)",
+    ),
+  )
+  groups.push(
+    pg(
+      "unpack",
+      64,
+      31,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="LSB-first bit unpack count=64 width=31 (ns per call)",
+    ),
+  )
+  groups.push(
+    pg(
+      "unpack",
+      4096,
+      1,
+      impls,
+      unit="GiB/s",
+      bytes=512,
+      show=false,
+      title="bit unpack width=1 count=4096 (GiB/s of packed input)",
+    ),
+  )
+  groups.push(
+    pg(
+      "unpack",
+      4096,
+      8,
+      impls,
+      unit="GiB/s",
+      bytes=4096,
+      show=true,
+      title="LSB-first bit unpack width=8 count=4096 (GiB/s of packed input)",
+    ),
+  )
+  groups.push(
+    pg(
+      "unpack",
+      16384,
+      12,
+      impls,
+      unit="GiB/s",
+      bytes=24576,
+      show=true,
+      title="LSB-first bit unpack width=12 count=16384 (GiB/s of packed input)",
+    ),
+  )
+  groups.push(
+    pg(
+      "unpack",
+      16384,
+      17,
+      impls,
+      unit="GiB/s",
+      bytes=34816,
+      show=false,
+      title="bit unpack width=17",
+    ),
+  )
+  groups.push(
+    pg(
+      "unpack",
+      16384,
+      24,
+      impls,
+      unit="GiB/s",
+      bytes=49152,
+      show=false,
+      title="bit unpack width=24",
+    ),
+  )
+  groups.push(
+    pg(
+      "unpack",
+      16384,
+      32,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=true,
+      title="LSB-first bit unpack width=32 count=16384 (GiB/s of packed input)",
+    ),
+  )
+  groups.push(
+    pg(
+      "unpack",
+      65536,
+      10,
+      impls,
+      unit="GiB/s",
+      bytes=81920,
+      show=false,
+      title="bit unpack width=10",
+    ),
+  )
+  groups.push(
+    pg(
+      "unpack",
+      65536,
+      21,
+      impls,
+      unit="GiB/s",
+      bytes=172032,
+      show=true,
+      title="LSB-first bit unpack width=21 count=65536 (GiB/s of packed input)",
+    ),
+  )
+  groups.push(
+    pg(
+      "unpack",
+      262144,
+      13,
+      impls,
+      unit="GiB/s",
+      bytes=425984,
+      show=false,
+      title="bit unpack width=13",
+    ),
+  )
+  groups.push(
+    pg(
+      "unpack",
+      262144,
+      32,
+      impls,
+      unit="GiB/s",
+      bytes=1048576,
+      show=true,
+      title="LSB-first bit unpack width=32 count=262144, 1 MiB packed (GiB/s)",
+    ),
+  )
+  {
+    dir: "bitunpack",
+    title: "LSB-first packed integer bit unpacking with V128 lanes ported from Apache Arrow bpacking",
+    case_count: 36,
+    upstream: {
+      "package": "arrow bpacking",
+      "version": "27.0.0",
+      "repository": "https://github.com/apache/arrow",
+      "path_in_vcs": "cpp/src/arrow/util",
+      "revision": "c346f5f6a51cc6bf7b902d7d4dfd74050ab0e6ae",
+      "license": "Apache-2.0",
+      "timed": false,
+    },
+    comparisons: [
+      {
+        "label": "colenc",
+        "package": "superbigcup325/colenc/primitives",
+        "version": "0.2.0",
+        "license": "Apache-2.0",
+        "api": "bit_unpack(data, bit_width, count, max_values=cap) -> Array[Int64] raise PrimitivesError (LSB-first contiguous, no group-of-8 padding at this layer) and bit_pack for roundtrip cross-checks",
+      },
+    ],
+    size_meaning: "number of integer values `count` unpacked from the packed LSB-first byte stream per call (output is a fresh Array[Int64] of length `count`)",
+    param_meaning: "bit width `bit_width` in bits per packed value (12, 31, 1, 8, 17, 24, 32, 10, 21, or 13); packed input byte length is `(count * bit_width) / 8` (all benchmark count*width products are exact multiples of 8)",
+    method_text: "Ports **LSB-first contiguous packed-integer bit unpacking** (unsigned `bit_width`-bit values starting at stream bit `j*bit_width`, bit 0 = LSB of first byte, least significant bit of each value first, **no group-of-8 padding**, Parquet bit-packed value run layout - byte-identical layout to `colenc` `bit_unpack`) after Apache Arrow `apache-arrow-27.0.0` (commit `c346f5f6a51cc6bf7b902d7d4dfd74050ab0e6ae`) `cpp/src/arrow/util` `bpacking` LSB-first semantics (`bpacking_scalar_codegen.py` provenance from `lemire/FrameOfReference` `turbopacking64.py` noted in `NOTICE`; Apache-2.0 `LICENSE-APACHE`). Labels are `own-scalar` (`simd=false`), `own-simd` (`simd=true`), and `colenc` (`superbigcup325/colenc/primitives@0.2.0` `bit_unpack`). Public `unpack(data, bit_width, count, max_values~=16777216, simd~=true)` supports `bit_width` in `0..=32` and returns a fresh non-negative `Array[Int64]` of `count` values (`0 ..= 2^bit_width - 1`), validating width, `count >= 0`, `count <= max_values`, and byte sufficiency `need = ceil(count*bit_width/8) <= view.length()` (computed in `Int64`) before allocation or reads; trailing view bytes are never read and no SIMD window reads past `need`. **Exact `own-simd` dispatch**: widths `{8, 16, 32}` always use specialized scalar fixed-stride `u8`/`u16`/`u32` loops for **both** `own-scalar` and `own-simd` on all backends (byte-aligned load/store bound). The other 28 widths (`1..=32` except `8, 16, 32`) on `native`/`wasm` with `simd=true` and `count >= 64` run a **4-block `i64x2` V128 cycle-slot kernel**: period `cycle = 8/gcd(bit_width, 8)` in `{1, 2, 4, 8}`, byte stride `cycle*bit_width/8` per block group, constant per-slot byte offset and uniform shift `shift_s = (s*bit_width)&7` via `i64x2_shr_u` + mask (`shift_s + bit_width <= 39` bits so one `u64` window covers each value), bounded by precomputed per-slot `b_vec_end` so every 8-byte window read ends `<= need`, followed by bounded scalar cleanup of leftover blocks and `count % cycle` tail values. All other cases (`simd=false` on any backend, `count < 64` on vector backends, `bit_width=0`, `wasm-gc`/`js`) use the scalar `u64` window kernel (two `unsafe_read_uint32_le` assembly for unaligned safety) or fixed-stride loops for `{8,16,32}`. Consequently benchmark shapes with `bit_width=8` (`4096:8`) and `bit_width=32` (`16384:32`, `262144:32`) run the identical scalar loop under `own-scalar` and `own-simd`, whereas `12, 31, 1, 17, 24, 10, 21, 13` (9 shapes, all with `count >= 64`) run V128 on `native`/`wasm` `own-simd`. `<size>` is `count` and `<param>` is `bit_width`; GiB/s throughput basis is packed input bytes `byte_count = (count*bit_width)/8` (not output `8*count` bytes), and `bit_width` `12` and `31` at `count=64` are ns. Timed calls allocate the fresh `Array[Int64]` inside timing and pass `max_values=16777216` explicitly to both ours and `colenc` on identical view-offset-0 slices, keeping results via `@bench` keep sink; `verify()` outside timing checks full array equality across all three labels, per-element closed-form values, and `@core_sha256.sum256` of 8-byte LE output bytes against Python SHA-256 digests.",
+    bottleneck_text: "Initial qualitative notes (measured CI ratios and verified root causes are filled after CI snapshot runs): bit widths that are powers of two or multiples of 8 (1, 8, 16, 32) need simple byte/word stride loads whereas non-aligned widths (10, 12, 13, 17, 21, 31) require cross-word bit shifts; V128 i64x2 window shifts or i32x4 shuffles/masks parallelize independent value extraction, while fresh `Array[Int64]` allocation (8 bytes/value output vs `bit_width` bits/value input) and bounds-checked writes dilute throughput on wide widths (width 32 reads 4 bytes and writes 8 bytes per value). Exact ratios and bottlenecks recorded from CI.",
+    groups,
+  }
+}
+
+///|
+/// PortSpec for the `crc32c` port benchmark report.
+fn crc32c_port_spec() -> PortSpec {
+  let impls = ["own-scalar", "own-simd", "gaato"]
+  let groups : Array[PortGroup] = []
+  groups.push(
+    pg(
+      "check-empty",
+      0,
+      0,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="CRC-32C check-empty, 0 input bytes (ns)",
+    ),
+  )
+  groups.push(
+    pg(
+      "check-16",
+      16,
+      0,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=true,
+      title="CRC-32C check-16, 16 input bytes (ns)",
+    ),
+  )
+  groups.push(
+    pg(
+      "check-64",
+      64,
+      0,
+      impls,
+      unit="ns",
+      bytes=0,
+      show=false,
+      title="CRC-32C check-64 (64 bytes, ns)",
+    ),
+  )
+  groups.push(
+    pg(
+      "check-256",
+      256,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=256,
+      show=false,
+      title="CRC-32C check-256 (256 bytes, GiB/s)",
+    ),
+  )
+  groups.push(
+    pg(
+      "check-4k",
+      4096,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=4096,
+      show=true,
+      title="CRC-32C check-4k, 4 KiB input (GiB/s)",
+    ),
+  )
+  groups.push(
+    pg(
+      "check-4k-off1",
+      4096,
+      1,
+      impls,
+      unit="GiB/s",
+      bytes=4096,
+      show=true,
+      title="CRC-32C check-4k-off1 at view offset 1 (GiB/s)",
+    ),
+  )
+  groups.push(
+    pg(
+      "check-64k",
+      65536,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=false,
+      title="CRC-32C check-64k (64 KiB, GiB/s)",
+    ),
+  )
+  groups.push(
+    pg(
+      "check-1m",
+      1048576,
+      0,
+      impls,
+      unit="GiB/s",
+      bytes=1048576,
+      show=true,
+      title="CRC-32C check-1m, 1 MiB input (GiB/s)",
+    ),
+  )
+  groups.push(
+    pg(
+      "cont-64k",
+      65536,
+      1024,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=false,
+      title="CRC-32C continuation loop 64 KiB in 1024-byte chunks",
+    ),
+  )
+  groups.push(
+    pg(
+      "cont-64k",
+      65536,
+      4096,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=true,
+      title="CRC-32C continuation loop 64 KiB in 4096-byte chunks (GiB/s)",
+    ),
+  )
+  groups.push(
+    pg(
+      "cont-1m",
+      1048576,
+      16384,
+      impls,
+      unit="GiB/s",
+      bytes=1048576,
+      show=false,
+      title="CRC-32C continuation loop 1 MiB in 16384-byte chunks",
+    ),
+  )
+  groups.push(
+    pg(
+      "cont-small-chunks",
+      65536,
+      64,
+      impls,
+      unit="GiB/s",
+      bytes=65536,
+      show=true,
+      title="CRC-32C continuation loop 64 KiB in 64-byte chunks (GiB/s)",
+    ),
+  )
+  {
+    dir: "crc32c",
+    title: "CRC-32C (Castagnoli) checksum with parallel braid V128 folding",
+    case_count: 36,
+    upstream: {
+      "package": "zlib-ng crc32 braid",
+      "version": "2.2.4-dev-commit.36f1c629",
+      "repository": "https://github.com/zlib-ng/zlib-ng",
+      "path_in_vcs": "arch/generic",
+      "revision": "36f1c6299900b4268d95c62cd764e68f1d1b7810",
+      "license": "Zlib",
+      "timed": false,
+    },
+    comparisons: [
+      {
+        "label": "gaato",
+        "package": "gaato/crc",
+        "version": "0.1.1",
+        "license": "Apache-2.0",
+        "api": "crc32c_update(crc: UInt32, data: BytesView) -> UInt32 (finalized-checksum continuation convention) and crc32c.checksum(BytesView)",
+      },
+    ],
+    size_meaning: "input view byte length in uncompressed checksum bytes for check-* one-shot calls and total byte count across all pre-sliced update chunks for cont-* loops",
+    param_meaning: "input view byte offset in backing Bytes (0 or 1) for check-* cases and pre-sliced update chunk byte size (1024, 4096, 16384, or 64) for cont-* cases",
+    method_text: "Ports **CRC-32C (Castagnoli, CRC-32/ISCSI)** reflected polynomial `0x82F63B78` (normal `0x1EDC6F41`, refin/refout true, raw init `0xFFFFFFFF`, final XOR `0xFFFFFFFF`) with public finalized-state continuation convention (`crc32c` one-shot equals `crc32c_update(0, view)` and `crc32c_update(crc32c_update(0, a), b) == crc32c(a || b)`), after `zlib-ng` `crc32_braid_c.c` braid structure (commit `36f1c6299900b4268d95c62cd764e68f1d1b7810`; all CRC-32C tables are derived from `0x82F63B78` at module init, never transcribed from IEEE braid tables). Labels are `own-scalar` (`simd=false`: scalar **slice-by-8** with 8-slice tables plus byte tail on all four backends), `own-simd` (`simd=true`), and `gaato` (`gaato/crc@0.1.1` `crc32c_update(crc, view)`, which is itself scalar slice-by-8 with the same finalized-state convention, cross-checked against `moonbitstack/mooncrypt` `sum/crc32` `Kind::Castagnoli`). Neither label uses SSE4.2 hardware `crc32` or PCLMULQDQ. Exact `own-simd` mechanism and threshold on `native`/`wasm`: a **4-lane `i32x4` braid** (`BRAID_N=4`, `BRAID_W=4`, 16-byte braid block = one `V128` of 4 u32 words) runs **only for views of `>= 256` bytes** (`SIMD_MIN_LEN = 256`); below 256 bytes and on `wasm-gc`/`js` (and for the `< 16`-byte tail after `m = n/16` full blocks) `own-simd` runs the same scalar slice-by-8 kernel as `own-scalar`. In the braid loop four partial raw CRCs live in the four `i32x4` lanes of `v_crc` (initialized `(c_raw, 0, 0, 0)`); each 16-byte block does `v128_load` + `v128_xor` with the lane states, extracts four lanes to scalars, folds each lane with 4-slice table lookups (16 table lookups per 16-byte block), and repacks via `i32x4_const`; after `m` blocks partial registers are combined once via precomputed `Z^(-4j)` GF(2) back-shift lookup tables (`c_bulk = c0 ^ Z^(-4)(c1) ^ Z^(-8)(c2) ^ Z^(-12)(c3)` XORed with lane 0, equivalent to zlib-ng `crc_word` combine and cross-verified via two-sided `Z` inverses and extended-Euclid polynomial arithmetic). Loads use backing offsets strictly inside `[view.start_offset(), view.start_offset() + view.length())`. Consequently `check-empty`, `check-16`, `check-64` (`<256` B) and `cont-small-chunks` (64-byte chunks, each `<256` B) run scalar slice-by-8 under both `own-scalar` and `own-simd`, while `check-256` and larger and `cont-*` with chunks `1024`/`4096`/`16384` run braid on `native`/`wasm` `own-simd`. `check-*` passes borrowed views at offset `param` (`0` or `1`); `cont-*` loops over pre-sliced contiguous chunks covering `size` bytes starting at finalized `acc = 0U` inside `run` and keeps final `UInt32` via `@bench` keep sink after the loop. `check-empty`, `check-16`, `check-64` are reported in ns, others in GiB/s of input bytes. `verify()` outside timing checks all three labels equal embedded Python CRC-32C oracle values and mooncrypt `Castagnoli`.",
+    bottleneck_text: "Initial qualitative notes (measured CI ratios and verified root causes are filled after CI snapshot runs): gaato crc32c_update uses slice-by-8 tables (8 parallel table lookups per 8 bytes from independent byte positions after prefix XOR) which already breaks the serial per-byte table dependency on scalar loads; our braid interleaves 4 independent CRC chains with vector XOR combining to overlap table lookups. Tiny inputs pay braid setup/table init amortization and small chunks below braid block size run scalar tail, so SIMD gains are strongest on 64 KiB-1 MiB bulk if at all and ~1.0 or below 1 on small inputs. Exact ratios recorded from CI.",
     groups,
   }
 }

@@ -1,0 +1,9 @@
+import {
+  "justjavac/pbkdf2",
+  "moonbitlang/core/crypto/pbkdf2" @core_pbkdf,
+  "moonbitlang/core/crypto" @core_crypto,
+  "moonbitlang/core/bench",
+  "moonbitlang/core/env",
+} for "wbtest"
+
+supported_targets = "native + wasm + wasm-gc + js"

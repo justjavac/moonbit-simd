@@ -1,0 +1,30 @@
+// Generated file, DON'T EDIT IT
+package "justjavac/blake2s"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn hash(BytesView, out_len? : Int32, key? : BytesView, simd? : Bool) -> Bytes raise Blake2sError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror Blake2sError {
+  InvalidOutputLength(length~ : Int32)
+  InvalidKeyLength(length~ : Int32)
+}
+pub fn Blake2sError::to_string(Self) -> String
+pub impl Show for Blake2sError
+
+// Types and methods
+type Blake2s
+pub fn Blake2s::copy(Self) -> Self
+pub fn Blake2s::digest(Self) -> Bytes
+pub fn Blake2s::new(out_len? : Int32, key? : BytesView, simd? : Bool) -> Self raise Blake2sError
+pub fn Blake2s::reset(Self) -> Unit
+pub fn Blake2s::write(Self, BytesView) -> Unit
+
+// Type aliases
+
+// Traits

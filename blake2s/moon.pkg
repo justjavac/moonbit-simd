@@ -1,0 +1,14 @@
+import {
+  "moonbitlang/core/simd",
+}
+
+options(
+  "allow-experimental-packages": [ "moonbitlang/core/simd" ],
+  targets: {
+    "simd.mbt": [ "native", "wasm" ],
+    "simd_native.mbt": [ "native" ],
+    "simd_wasm.mbt": [ "wasm" ],
+  },
+)
+
+warnings = "-alert_experimental-unused_package"

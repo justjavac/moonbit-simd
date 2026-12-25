@@ -1,0 +1,21 @@
+import {
+  "moonbitlang/core/simd",
+}
+
+import {
+  "moonbitlang/core/compress/flate" @core_flate,
+} for "test"
+
+options(
+  "allow-experimental-packages": [
+    "moonbitlang/core/simd",
+    "moonbitlang/core/compress/flate",
+  ],
+  targets: {
+    "copy_simd.mbt": [ "native", "wasm" ],
+    "dispatch_simd.mbt": [ "native", "wasm" ],
+    "dispatch_scalar.mbt": [ "wasm-gc", "js" ],
+  },
+)
+
+warnings = "-alert_experimental-unused_package"

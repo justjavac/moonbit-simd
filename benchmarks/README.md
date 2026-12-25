@@ -421,3 +421,43 @@ views at offsets 0 and 1, batches of equal-length messages (`size` total bytes,
 4096 and 16384. Units are `ns` for `hash-empty`, `hash-64`, and `batch-small` and
 `GiB/s` otherwise; set `SHA3_BENCHMARK_REVERSE=1` to reverse order. See the
 [SHA3 report](../sha3/BENCHMARK.md).
+
+## BLAKE2s hashing
+
+Labels: `own-scalar`, `own-simd`, `mooncrypt` (reverse order with `BLAKE2S_BENCHMARK_REVERSE=1`). 12 workload groups x 3 labels = 36 cases per backend across all four backends. Workloads, exact `<size>` and `<param>` meanings, timing rules, and CI ratios are documented in [../blake2s/BENCHMARK.md](../blake2s/BENCHMARK.md).
+
+## SHA-1 and batch SHA-1
+
+Labels: `own-scalar`, `own-simd`, `core` (reverse order with `SHA1_BENCHMARK_REVERSE=1`). 12 workload groups x 3 labels = 36 cases per backend across all four backends. Workloads, exact `<size>` and `<param>` meanings, timing rules, and CI ratios are documented in [../sha1/BENCHMARK.md](../sha1/BENCHMARK.md).
+
+## MD5 and multi-buffer batch MD5
+
+Labels: `own-scalar`, `own-simd`, `core` (reverse order with `MD5_BENCHMARK_REVERSE=1`). 12 workload groups x 3 labels = 36 cases per backend across all four backends. Workloads, exact `<size>` and `<param>` meanings, timing rules, and CI ratios are documented in [../md5/BENCHMARK.md](../md5/BENCHMARK.md).
+
+## ChaCha20-Poly1305 AEAD
+
+Labels: `own-scalar`, `own-simd`, `mooncrypt` (reverse order with `CHACHAPOLY_BENCHMARK_REVERSE=1`). 12 workload groups x 3 labels = 36 cases per backend across all four backends. Workloads, exact `<size>` and `<param>` meanings, timing rules, and CI ratios are documented in [../chachapoly/BENCHMARK.md](../chachapoly/BENCHMARK.md).
+
+## Argon2 password hashing
+
+Labels: `own-scalar`, `own-simd`, `mooncrypt` (reverse order with `ARGON2_BENCHMARK_REVERSE=1`). 12 workload groups x 3 labels = 36 cases per backend across all four backends. Workloads, exact `<size>` and `<param>` meanings, timing rules, and CI ratios are documented in [../argon2/BENCHMARK.md](../argon2/BENCHMARK.md).
+
+## scrypt password KDF
+
+Labels: `own-scalar`, `own-simd`, `mooncrypt` (reverse order with `SCRYPT_BENCHMARK_REVERSE=1`). 12 workload groups x 3 labels = 36 cases per backend across all four backends. Workloads, exact `<size>` and `<param>` meanings, timing rules, and CI ratios are documented in [../scrypt/BENCHMARK.md](../scrypt/BENCHMARK.md).
+
+## PBKDF2-HMAC-SHA256 key derivation
+
+Labels: `own-scalar`, `own-simd`, `core` (reverse order with `PBKDF2_BENCHMARK_REVERSE=1`). 12 workload groups x 3 labels = 36 cases per backend across all four backends. Workloads, exact `<size>` and `<param>` meanings, timing rules, and CI ratios are documented in [../pbkdf2/BENCHMARK.md](../pbkdf2/BENCHMARK.md).
+
+## Raw DEFLATE decompression
+
+Labels: `own-scalar`, `own-simd`, `gdeflate` (reverse order with `INFLATE_BENCHMARK_REVERSE=1`). 12 workload groups x 3 labels = 36 cases per backend across all four backends. Workloads, exact `<size>` and `<param>` meanings, timing rules, and CI ratios are documented in [../inflate/BENCHMARK.md](../inflate/BENCHMARK.md).
+
+## LSB-first bit unpacking
+
+Labels: `own-scalar`, `own-simd`, `colenc` (reverse order with `BITUNPACK_BENCHMARK_REVERSE=1`). 12 workload groups x 3 labels = 36 cases per backend across all four backends. Workloads, exact `<size>` and `<param>` meanings, timing rules, and CI ratios are documented in [../bitunpack/BENCHMARK.md](../bitunpack/BENCHMARK.md).
+
+## CRC-32C checksum
+
+Labels: `own-scalar`, `own-simd`, `gaato` (reverse order with `CRC32C_BENCHMARK_REVERSE=1`). 12 workload groups x 3 labels = 36 cases per backend across all four backends. Workloads, exact `<size>` and `<param>` meanings, timing rules, and CI ratios are documented in [../crc32c/BENCHMARK.md](../crc32c/BENCHMARK.md).

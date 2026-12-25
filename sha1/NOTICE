@@ -1,0 +1,105 @@
+justjavac/sha1 provenance and attribution
+=====================================
+
+Project license: MIT (see LICENSE; Copyright (c) 2026 justjavac).
+
+Upstream reference and algorithm provenance:
+- Package / library: RustCrypto sha1
+- Version / tag: 0.10.7 (tag `sha1-v0.10.7`)
+- Repository: https://github.com/RustCrypto/hashes
+- Revision (commit): 0b32162344ab2bbc3749889370927ae49137d4ae
+- Path in VCS: sha1
+- Upstream license expression: MIT (RustCrypto sha1 `LICENSE-MIT`; full verbatim
+  license text in LICENSE-MIT, with upstream copyright notices for Graydon
+  Hoare, Mozilla Foundation, and Artyom Pavlov)
+- Production code in this module is pure MoonBit; no C, C++, Rust, assembly,
+  FFI bindings, or native stubs are included.
+
+Exact upstream source files adapted (from `_build/upstream_b7/sha1/`):
+
+- `sha1/src/lib.rs` (`sha1__src__lib.rs`):
+  - FIPS 180-4 initial hash values (IV) `0x67452301, 0xEFCDAB89, 0x98BADCFE,
+    0x10325476, 0xC3D2E1F0` (`Sha1Core::default`, line 134) and block size 64
+    (`typenum::U64`, line 90), output size 20 bytes (`typenum::U20`, line 94).
+    Adapted in `sha1/constants.mbt` and `sha1/api.mbt`.
+  - Padding construction (`finalize_fixed_core`, lines 117-127): append `0x80`
+    at the message tail position, zero bytes to byte 56 modulo 64, 64-bit
+    big-endian bit length (`len64_padding_be`), 1 or 2 final 64-byte blocks
+    compressed, and five big-endian `u32` chaining words written to the 20-byte
+    digest. Adapted in `pad_and_digest` and `state_to_digest_bytes` in
+    `sha1/api.mbt` and in per-lane padded block assembly in
+    `hash_many_simd4` (`sha1/simd.mbt`).
+  - Incremental state/update/reset/clone semantics (`Sha1Core` `block_len` and
+    `Buffer`, `Clone`, `Reset`, lines 86-145) adapted to MoonBit reference-typed
+    `Hasher` with non-consuming `digest()` (local 5-word chaining array and
+    128-byte zeroed padding buffer copies), `reset()` preserving `simd`, and
+    deep independent `copy()` (`sha1/api.mbt`). Upstream's digest `lib.rs`
+    doc example `"hello world"` -> `2aae6c35...` is also a KAT anchor in tests.
+  - Legacy-interoperability / collision-brokenness security notice from the
+    crate-level docs (lines 4-9) is reflected in public API doc comments and
+    README.md.
+
+- `sha1/src/compress.rs` (`sha1__src__compress.rs`):
+  - Block-level compression boundary (`compress(state, blocks)` over 64-byte
+    blocks) and separation of algorithm selection from state handling.
+    Adapted as `compress_dispatch` in `sha1/dispatch.mbt` and block-loop
+    helpers `compress_scalar_blocks` / `compress_simd_blocks` in
+    `sha1/scalar.mbt` and `sha1/simd.mbt`.
+
+- `sha1/src/compress/soft.rs` (`sha1__src__compress__soft.rs`):
+  - Round constants `K = [0x5A827999, 0x6ED9EBA1, 0x8F1BBCDC, 0xCA62C1D6]`
+    (line 5) and per-20-round segment selection (`sha1_digest_round_x4`, lines
+    51-59: Ch for 0..20, Parity for 20..40, Maj for 40..60, Parity for 60..80).
+    Adapted as `K0..K3` (`sha1/constants.mbt`) and four 20-round segments in
+    `rounds80_scalar` (`sha1/scalar.mbt`), `rounds80_from_wbuf`
+    (`sha1/simd.mbt`), and `hash_many_simd4` (`sha1/simd.mbt`).
+  - Boolean functions: `bool3ary_202` Choose (`c ^ (a & (b ^ c))`, lines 66-70),
+    `bool3ary_150` Parity (`a ^ b ^ c`, lines 104-108), and `bool3ary_232`
+    Majority (`(a & b) ^ (a & c) ^ (b & c)`, lines 142-146; written in
+    equivalent minimal-gate forms `(b & c) | (d & (b | c))` and
+    `d ^ (b & (c ^ d))`). Adapted as `ch`, `maj`, `parity` (`sha1/scalar.mbt`)
+    and `ch_v`, `maj_v` plus inline parity (`sha1/simd.mbt`).
+  - Rotation amounts `rotate_left(5)` and `rotate_left(30)` in `sha1rnds4c`,
+    `sha1rnds4p`, and `sha1rnds4m` (lines 61-173; FIPS `ROTL5(a)` and
+    `ROTL30(b)` in standard `a, b, c, d, e` state notation) and `u32`
+    `wrapping_add` semantics, together
+    with the FIPS 180-4 message schedule recurrence `W[t] = ROTL1(W[t-3] ^
+    W[t-8] ^ W[t-14] ^ W[t-16])` for `t = 16..<80` (implemented in upstream via
+    its `sha1msg1`/`sha1msg2` software helpers). Adapted directly as the FIPS
+    recurrence in `fill_schedule_scalar` (`sha1/scalar.mbt`) and as the primary
+    recurrence for both `fill_schedule_simd` and `hash_many_simd4` vector
+    expansion in `sha1/simd.mbt`, with `rotl1_v` / `rotl5_v` / `rotl30_v`
+    rotations built from `i32x4` shifts and OR.
+  - Four-word schedule group processing (`w0..w4` four-word arrays and
+    `sha1msg1`/`sha1msg2`/`schedule` window grouping, lines 28-44 and 181-196;
+    `w0..w4` locals at lines 200-203)
+    inspired processing the schedule four words per group; our `i32x4` schedule
+    kernel computes `W[4g..4g+4]` from aligned 16-byte `v128_load` windows plus
+    an exact scalar lane-3 fixup instead of emulating `sha1msg1`/`sha1msg2`. Note honestly: upstream
+    `soft.rs` is a scalar software model of the x86 SHA-NI instructions
+    `sha1rnds4`/`sha1msg1`/`sha1msg2` (its `sha1_digest_round_x4` emulates packed
+    `[b, c, d, e]` round state with `e = 0` accumulator). This module does NOT
+    use hardware SHA-NI instructions and does NOT emulate that packed state
+    layout: it computes FIPS 180-4 rounds directly (scalar `UInt32` rounds for
+    single-stream hashing; 4 independent messages in the 4 lanes of `i32x4`
+    chaining vectors with lane-local `V128` operations for `hash_many`) and
+    vectorizes only the 4-word message schedule on `i32x4` (plus 4-lane parallel
+    states for multi-buffer batching), using portable MoonBit `V128` intrinsics
+    with no cross-lane byte shuffles on native or Wasm.
+
+Out of upstream scope / not ported: `src/x86.rs` (hardware SHA-NI `sha1rnds4`/
+`sha1msg1`/`sha1msg2` intrinsics), AArch64 SHA1 extensions, LoongArch
+crypto instructions, runtime `cpufeatures` CPU feature detection and target
+feature attributes, Rust `digest` crate traits (`Digest`, `Update`, `FixedOutput`,
+`Reset`, `CoreWrapper`), OID feature (`1.3.14.3.2.26`), zeroize feature, Rayon /
+parallelism helpers, and `hazmat` low-level raw block API.
+
+Independent oracles and non-production references:
+- Test and benchmark expected digests were generated offline with Python
+  standard library `hashlib.sha1` (and cross-checked against an independent
+  pure-Python FIPS 180-4 SHA-1 implementation). FIPS 180-4 example strings
+  (56-byte and 112-byte messages) are from NIST FIPS 180-4 / RFC 3174.
+- `moonbitlang/core/crypto/sha1` (`sum`, `Sha1`, `update`, `finish`) is imported
+  ONLY in the development-only `benchmarks/sha1/` adapter (`core` label) and
+  is never imported, linked, or delegated to by production `sha1/` code.
+  Production code implements SHA-1 compression from scratch as described above.

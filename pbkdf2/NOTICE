@@ -1,0 +1,75 @@
+justjavac/pbkdf2 provenance and attribution
+=====================================
+
+Project license: MIT (see LICENSE; Copyright (c) 2026 justjavac).
+
+Upstream reference and algorithm provenance:
+- Package / library: RustCrypto pbkdf2
+- Version / tag: 0.12.2 (tag pbkdf2-v0.12.2)
+- Repository: https://github.com/RustCrypto/password-hashes
+- Path in VCS: pbkdf2
+- Revision (commit): 165f4a8907354e89dbdc0cab0545f4d7fe8a89bd
+- Upstream license selected: MIT (license text in LICENSE-MIT;
+  Copyright (c) 2017 Artyom Pavlov, Copyright (c) 2018-2023 The RustCrypto Project Developers)
+- Production code in this module is pure MoonBit; no C, C++, Rust, assembly,
+  FFI bindings, or native stubs are included.
+
+Specific upstream files, algorithms, and constants adapted:
+1. RustCrypto pbkdf2 `src/lib.rs` (offline reference `pbkdf2_lib.rs`):
+   - `pbkdf2` / `pbkdf2_body` block and iteration loop semantics: for each
+     output chunk indexed by 0-based `i`, compute PBKDF2 block index `i + 1`
+     encoded big-endian (`INT_32_BE(i + 1)`), `U_1 = PRF(password, salt || INT_32_BE(i + 1))`,
+     `U_j = PRF(password, U_{j-1})` for `j = 2..c` (`rounds - 1` loop iterations
+     after `U_1`, so `c = iter` total PRF evaluations per block chain),
+     `T_i = U_1 ^ U_2 ^ ... ^ U_c`, and copy/truncate into the output buffer up
+     to its exact byte length. `c = 1` therefore evaluates `U_1` only.
+   - Upstream's HMAC initialization of PRF state once per call and cloning of
+     initialized inner/outer HMAC states per block is realized in pure MoonBit
+     via precomputed SHA-256 chaining states after compressing `ipad` and `opad`
+     (`inner_base` and `outer_base`, computed once per `key` call). Upstream
+     `parallel` feature / Rayon / `Sync` threading, generic `PRF` trait bounds,
+     and `hazmat` APIs are outside this module's scope; this module is strictly
+     PBKDF2-HMAC-SHA256 (`hLen = 32`).
+
+SHA-256 specification and constants provenance:
+- FIPS PUB 180-4 (Secure Hash Standard): SHA-256 compression function,
+  `rotr`-based small/big sigma functions, `Ch` and `Maj` Boolean functions,
+  64-round message schedule and feed-forward addition modulo 2^32, and SHA-256
+  padding (`0x80` byte, zero fill, 64-bit big-endian bit length).
+- RustCrypto `sha2` `src/consts.rs` (`H256_256` and `SHA256_RK`, offline reference
+  `sha2_consts.rs`; repository `https://github.com/RustCrypto/hashes`): the 8
+  initial hash words and 64 round constants in `constants.mbt` and
+  `sha256_k_vec` in `simd.mbt`. These are FIPS 180-4 standard constants (first 32
+  bits of fractional parts of square roots of the first 8 primes and cube roots
+  of the first 64 primes). RustCrypto `sha2` is licensed `MIT OR Apache-2.0`; the
+  MIT option is selected and the RustCrypto MIT license text is provided in
+  `LICENSE-MIT`.
+- Sibling `sha256/` package in this same repository (`justjavac/sha256`, MIT,
+  Copyright (c) 2026 justjavac): small `#inline` helper idioms (`vec4` built from
+  `i32x4_splat` + constant `i32x4_replace_lane`, `rotr32_v` via `i32x4_shr_u` /
+  `i32x4_shl` / `v128_or_`, splatted `k` vector table layout, and scalar `rotr32`
+  / sigma wrappers) in `scalar.mbt` and `simd.mbt` follow that file's portable
+  SSE2-baseline style. This module's compression layout itself is multi-buffer
+  (inter-message: lane `l` of every `V128` belongs to a different PBKDF2 block
+  chain), whereas `sha256/simd.mbt` vectorizes schedule groups within a single
+  message; `simd.mbt` here is written for that 4-stream layout.
+
+HMAC and test vector references:
+- RFC 2104 (HMAC): key prehash with SHA-256 when key length exceeds 64 bytes,
+  zero-padding to 64-byte block size, `ipad` (`0x36`) and `opad` (`0x5c`) pads,
+  `HMAC(k, m) = H((k0 ^ opad) || H((k0 ^ ipad) || m))`.
+- RFC 8018 (PKCS #5 v2.1) Section 5.2 (PBKDF2) and RFC 7914 Section 11
+  (PBKDF2-HMAC-SHA256 test vectors, reproduced as protocol facts). All embedded
+  expected digests were generated and cross-checked offline with Python stdlib
+  `hashlib.pbkdf2_hmac('sha256', ...)` and `hashlib.sha256`.
+
+Original MoonBit contributions (MIT, Copyright (c) 2026 justjavac):
+- Precomputed-state scalar HMAC-SHA256 and PBKDF2-HMAC-SHA256 derivation with
+  single fixed 64-byte padded block templates for 32-byte `U_{j>=2}` inner and
+  outer messages (`w[8..16]` fixed padding, bit length 768 = `0x300`), general
+  multi-block `U_1` inner padding from `inner_base`, and partial-block byte-exact
+  output truncation.
+- Portable `V128` `i32x4` 4-lane multi-buffer SHA-256 compression
+  (`sha256_compress_block4`) advancing four independent PBKDF2 block chains
+  simultaneously without `i8x16_shuffle`/`i8x16_swizzle` on any backend,
+  with scalar tail blocks for `nblocks % 4` and scalar fallback on `wasm-gc`/`js`.

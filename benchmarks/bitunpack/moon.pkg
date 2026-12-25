@@ -1,0 +1,10 @@
+import {
+  "justjavac/bitunpack",
+  "superbigcup325/colenc/primitives" @colp,
+  "moonbitlang/core/bench",
+  "moonbitlang/core/env",
+  "moonbitlang/core/buffer",
+  "moonbitlang/core/crypto/sha256" @core_sha256,
+} for "wbtest"
+
+supported_targets = "native + wasm + wasm-gc + js"

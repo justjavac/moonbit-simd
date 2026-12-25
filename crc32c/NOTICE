@@ -1,0 +1,68 @@
+justjavac/crc32c provenance and attribution
+=====================================
+
+Project license: MIT (see LICENSE; Copyright (c) 2026 justjavac).
+
+Upstream reference and algorithm provenance:
+- Package / library: zlib-ng crc32 braid
+- Version / tag: 2.2.4-dev-commit.36f1c629
+- Repository: https://github.com/zlib-ng/zlib-ng
+- Revision (commit): 36f1c6299900b4268d95c62cd764e68f1d1b7810
+- Path in VCS: arch/generic (braid C kernel) and repository root (braid headers and crc32 entry)
+- Upstream license selected: Zlib (license text in LICENSE-ZLIB)
+- Production code in this module is pure MoonBit; no C, C++, Rust, assembly,
+  FFI bindings, or native stubs are included.
+
+Upstream copyright and license notices:
+  (C) 1995-2024 Jean-loup Gailly and Mark Adler (LICENSE.md; LICENSE-ZLIB)
+  Copyright (C) 1995-2022 Mark Adler (arch/generic/crc32_braid_c.c; braid structure
+    after Kadatch and Jenkins (2010), zlib doc/crc-doc.1.0.pdf)
+
+Upstream source files consulted or adapted:
+- arch/generic/crc32_braid_c.c:
+  Adapted the parallel braid organization: message split into `BRAID_N`
+  interleaved word streams of word width `BRAID_W` bytes, independent partial
+  raw CRC registers per braid, per-word XOR of lane register with the input
+  little-endian word before folding through braid slice tables, and combination
+  of independent partial registers into one raw CRC at the end of the bulk
+  region with a scalar tail for remaining bytes. Also adapted the finalized
+  `crc` (`~crc` / `^ 0xFFFFFFFF`) continuation convention and the `crc_word`
+  zero-byte shift viewpoint for combining partial states.
+- crc32_braid_p.h (repository root):
+  Consulted braid parameter definitions (`BRAID_N`, `BRAID_W`, `BRAID_TABLE`).
+- crc32_braid_tbl.h (repository root):
+  Consulted the layout and mathematical definition of `crc_braid_table` rows
+  (row `k` is `Z^((BRAID_N - 1)*BRAID_W + (BRAID_W - 1 - k))` applied to the
+  one-byte CRC table, generated upstream by `makecrct.c`). No table constants
+  were transcribed: upstream tables use the IEEE CRC-32 polynomial `0xEDB88320`.
+  Every table in `crc32c/tables.mbt` is derived mathematically at module
+  initialization from the reflected Castagnoli polynomial `0x82F63B78`.
+- crc32.c and crc32_p.h (repository root):
+  Consulted the public finalized-checksum continuation convention and
+  slice/unrolled small-tail folding organization. Slice-by-8 tables and code in
+  `crc32c/scalar.mbt` are independently written pure MoonBit derived from
+  `0x82F63B78`.
+
+Specific parameters and differences from upstream C braid:
+- Castagnoli CRC-32C parameters instead of IEEE CRC-32: reflected polynomial
+  `0x82F63B78` (normal `0x1EDC6F41`), raw initial register `0xFFFFFFFF` for a
+  standard checksum (public finalized initial checksum `0`), reflected input
+  and output, final XOR `0xFFFFFFFF`.
+- Braid parameters `BRAID_N = 4` and `BRAID_W = 4` (16-byte braid block matching
+  one `V128` vector of four `i32` lanes), rather than upstream's default
+  `BRAID_N = 5`, `BRAID_W = 8` on 64-bit targets.
+- Instead of upstream's scalar `crc_word` chain over the last block, all `m`
+  full 16-byte blocks are processed uniformly in the braid loop and the partial
+  lane registers `(c_0, c_1, c_2, c_3)` are combined once per call by linearity:
+  `raw = c_0 ^ Z^(-4)(c_1) ^ Z^(-8)(c_2) ^ Z^(-12)(c_3)`, where `Z` advances a
+  raw register by one zero byte. The `Z^(-4*j)` operators are precomputed once
+  at startup as 4-slice lookup tables (via exact two-sided inverses of `Z`) and
+  applied with four lookups per lane. This closed-form combine is algebraically
+  equivalent to `crc32_braid_c.c`'s last-block `crc_word` combine and was verified
+  offline against an independent bitwise CRC-32C oracle.
+- The braid loop holds the four partial registers in one `V128` (`i32x4` lanes),
+  loads each 16-byte block with `@simd.v128_load`, mixes with `@simd.v128_xor`,
+  extracts lanes with `@simd.i32x4_extract_lane`, folds each lane through four
+  scalar table lookups (portable SIMD has no table gather), and repacks with
+  `@simd.i32x4_const`. It uses baseline SSE2 / Wasm SIMD128 / ARM64 NEON only:
+  no SSE4.2 `crc32`, no PCLMULQDQ, and no `i8x16_shuffle`/`i8x16_swizzle`.

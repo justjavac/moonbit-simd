@@ -1,0 +1,24 @@
+// Generated file, DON'T EDIT IT
+package "justjavac/pbkdf2"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn key(BytesView, BytesView, iter? : Int32, key_len? : Int32, simd? : Bool) -> Bytes raise Pbkdf2Error
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror Pbkdf2Error {
+  InvalidIterationCount(iter~ : Int32)
+  InvalidKeyLength(length~ : Int32)
+}
+pub fn Pbkdf2Error::to_string(Self) -> String
+pub impl Show for Pbkdf2Error
+
+// Types and methods
+
+// Type aliases
+
+// Traits

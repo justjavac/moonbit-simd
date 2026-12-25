@@ -1,0 +1,29 @@
+// Generated file, DON'T EDIT IT
+package "justjavac/chachapoly"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror ChaChaPolyError {
+  InvalidKeyLength(length~ : Int32)
+  InvalidNonceLength(length~ : Int32)
+  InvalidCiphertextLength(length~ : Int32)
+  AuthenticationFailed
+}
+pub fn ChaChaPolyError::to_string(Self) -> String
+pub impl Show for ChaChaPolyError
+
+// Types and methods
+type ChaChaPoly
+pub fn ChaChaPoly::new(BytesView, simd? : Bool) -> Self raise ChaChaPolyError
+pub fn ChaChaPoly::open(Self, BytesView, BytesView, aad? : BytesView) -> Bytes raise ChaChaPolyError
+pub fn ChaChaPoly::seal(Self, BytesView, BytesView, aad? : BytesView) -> Bytes raise ChaChaPolyError
+
+// Type aliases
+
+// Traits

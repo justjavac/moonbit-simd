@@ -1,0 +1,118 @@
+justjavac/blake2s provenance and attribution
+============================================
+
+Project: justjavac/blake2s (module `justjavac/blake2s`, root package `.`)
+Original MoonBit contributions license: MIT (full text in LICENSE,
+Copyright (c) 2026 justjavac).
+
+Upstream reference and algorithm provenance
+-------------------------------------------
+- Package / library: RustCrypto `blake2` (BLAKE2s portion: `Blake2sVarCore`,
+  `Blake2sCore`, `Blake2sMac`, `BLAKE2S_IV`, `u32x4` row SIMD backend).
+- Crate version / tag: 0.10.6 / `blake2-v0.10.6`.
+- Repository: https://github.com/RustCrypto/hashes
+- Revision (commit): 1f727ce37ff40fa0cce84eb8543a45bdd3ca4a4e
+- Path in VCS: `blake2`
+- Upstream license expression: MIT OR Apache-2.0
+- Upstream license selected for adapted portions: MIT (verbatim license text in
+  LICENSE-MIT, including copyright notices of Cesar Barros / The blake2-rfc
+  Developers (2015-2016) and Artyom Pavlov (2017)).
+- Algorithm specification: RFC 7693 ("The BLAKE2 Cryptographic Hash and Message
+  Authentication Code (MAC)"), Section 2 (BLAKE2s parameter block, IV, SIGMA
+  schedule, G mixing function, counter and final-block flag rules).
+
+Production code in this module is 100% pure MoonBit using only MoonBit core
+builtins and `moonbitlang/core/simd` `V128` intrinsics. No C, C++, Rust, assembly,
+FFI bindings, native stubs, or native-library dependencies are included.
+
+Exact upstream files and adapted content
+----------------------------------------
+1. `blake2/src/consts.rs` (`BLAKE2S_IV`, `SIGMA`):
+   - The eight 32-bit initialization vector words (`0x6A09E667` .. `0x5BE0CD19`)
+     are retained in `blake2s/constants.mbt` (`iv_words`) and as immediate
+     constants in `blake2s/scalar.mbt` and `blake2s/simd.mbt`.
+   - The 10 unique `SIGMA` permutation rows of BLAKE2s (rows 10 and 11 of
+     upstream's 12-row table repeat rows 0 and 1 and are not used by BLAKE2s)
+     are baked directly into straight-line message-word loads (`m0..m15` in
+     scalar, `simd_gather4` offsets in SIMD) instead of runtime schedule arrays.
+     Constants and schedules were extracted programmatically from upstream
+     `blake2__src__consts.rs` and cross-checked against Python `hashlib.blake2s`.
+
+2. `blake2/src/macros.rs` (`blake2_impl!` instantiated for BLAKE2s, and
+   `blake2_mac_impl!` key handling):
+   - Parameter block word 0 `0x0101_0000 ^ ((key_size as u32) << 8) ^ output_size`
+     XORed into `IV[0]`, leaving `h[1..8] = IV[1..8]` for sequential fanout=1,
+     depth=1, zero salt/personalization (`new_with_params`, lines 42-94):
+     adapted in `blake2s/api.mbt` (`init_h_into`, `Blake2s::new`).
+   - `G` half-round / quarter-round step (`v[0] += v[1] + m`, `v[3] = rotr(v[3]^v[0], rd)`,
+     `v[2] += v[3]`, `v[1] = rotr(v[1]^v[2], rb)`), rotation constants
+     `R1..R4 = 16, 12, 8, 7` from `blake2/src/lib.rs` lines 144-158, initial 16-word
+     working state (`h` rows, `IV[0..4]`, `IV[4] ^ t0`, `IV[5] ^ t1`, `IV[6] ^ f0`,
+     `IV[7]`), 10 rounds (`SIGMA[0]`..`SIGMA[9]`; BLAKE2b's extra two rounds omitted),
+     and feed-forward `h[i] ^= v[i] ^ v[i+8]`: adapted in `blake2s/scalar.mbt`
+     (16 local scalar `UInt32` words) and `blake2s/simd.mbt` (four `u32x4` `V128`
+     row vectors matching upstream `v[0..4]` layout and feed-forward
+     `h[0] ^= v[0] ^ v[2]`, `h[1] ^= v[1] ^ v[3]`).
+   - Counter handling (`update_blocks` increments `self.t` by block length 64
+     before non-final compression; `finalize_variable_core` adds buffered byte
+     position to `t` and compresses zero-padded final block with `f0 = !0` and
+     `f1 = 0`, lines 194-229): adapted with explicit `(t0, t1)` 32-bit word pair
+     and unsigned carry from `t0` to `t1` in `blake2s/dispatch.mbt`
+     (`advance_t64`, `write_dispatch`) and `Blake2s::digest` in `blake2s/api.mbt`.
+   - Lazy buffering (`BufferKind = Lazy`) and keyed MAC initialization
+     (`blake2_mac_impl` `new_from_slice` / `new_with_salt_and_personal`, lines
+     283-348, `Update` lines 350-360, `Reset` lines 390-396): zero-padded
+     64-byte key block preloaded into pending buffer (`used = 64` when key is
+     non-empty, `t = 0`), key block compressed as final block with counter 64
+     for an empty message and non-final with counter 64 once message bytes
+     arrive, full pending block deferred until more input or finalization,
+     and `reset` restoring parameterized state plus padded key block snapshot:
+     adapted in `blake2s/api.mbt` (`Blake2s`, `new`, `digest`, `reset`) and
+     `blake2s/dispatch.mbt` (`write_dispatch`). Public `Blake2s::digest()` is
+     non-consuming on local copies (`finalize_into` adapted to compute on
+     copies rather than consuming `self`).
+
+3. `blake2/src/simd.rs` (`Vector4<T>` trait) and
+   `blake2/src/simd/simd_opt/u32x4.rs` (`rotate_right_const`):
+   - Four-lane `u32x4` operations (`wrapping_add`, XOR, `rotate_right_const`)
+     and lane permutations `shuffle_left_1/2/3` (`[b,c,d,a]`, `[c,d,a,b]`,
+     `[d,a,b,c]`) and `shuffle_right_1/2/3` (defined upstream as `left_3`,
+     `left_2`, `left_1` respectively): adapted in `blake2s/simd.mbt` and the
+     backend helper files `blake2s/simd_native.mbt` and `blake2s/simd_wasm.mbt`.
+   - Rotation lowering adaptation: upstream `u32x4.rs` uses SSSE3 `pshufb` for
+     rotate 8 (and SSE2 `pshuflw`/`pshufhw` for rotate 16). This module instead
+     uses shift+OR rotations for all four constants (16, 12, 8, 7) on `native`
+     SSE2 baseline and `i64x2` extract/splat/replace + `i64x2` shift/OR algebra
+     for row lane permutes on `native`, so no SSSE3 byte shuffle is required or
+     scalarized. On linear-memory `wasm`, `i8x16.shuffle` implements row
+     permutations and 16/8-bit rotations in single Wasm SIMD128 instructions.
+
+Test vectors and verification provenance
+----------------------------------------
+- Official BLAKE2s-256 empty-message and `"abc"` vectors and RFC 7693 semantics
+  match RFC 7693 and Python stdlib `hashlib.blake2s`.
+- Official sequential BLAKE2s KAT parameterization (32-byte key `00 01 .. 1f`,
+  message `00 01 .. (n-1)` for `n = 0..=255`, 32-byte digest) expected digests
+  were computed offline with Python `hashlib.blake2s` (OpenSSL / Python stdlib,
+  independent of this implementation). Only resulting digest hex strings are
+  embedded in tests; no Python source code is copied.
+- Closed-form test vectors in `blake2s/vectors_test.mbt`, benchmark expected
+  digests in `benchmarks/blake2s/benchmark_wbtest.mbt`, and cross-check vectors in
+  `benchmarks/blake2s/crosscheck_wbtest.mbt` were generated offline with Python
+  `hashlib.blake2s` and statically audited back against the Python oracle.
+- Comparison adapter in `benchmarks/blake2s/` calls
+  `moonbitstack/mooncrypt/hash/blake2` (`moonbitstack/mooncrypt` 0.5.2,
+  Apache-2.0, copyright Leo Cheng) through its public `hash` and `Hasher` API
+  with explicit `kind = Blake2s` and `len = out_len`. mooncrypt is a development
+  benchmark dependency only and is never linked into `justjavac/blake2s`.
+
+Out-of-scope adaptations
+------------------------
+Runtime CPU feature detection, SSSE3/AVX2/AVX-512-specific kernels, tree hashing
+(`fanout != 1`, `max_depth != 1`, `node_offset`, `node_depth`, `last_node`,
+`inner_hash_length`), custom salt and personalization parameters, `std::io::Write`
+integration, `zeroize`-on-drop key erasure, and upstream constant-time `Hash`
+wrapper are outside this module's public scope. Keys and inputs are borrowed
+read-only; key bytes are copied into ordinary MoonBit `FixedArray` storage (never
+aliased to caller buffers) and tags are returned as ordinary `Bytes` compared
+with ordinary `Bytes` equality. See README.md and LICENSE-MIT for details.

@@ -223,7 +223,44 @@ fn self_test() -> Unit raise {
     "pinyin", "string",
   ])
   assert_eq(parse_module_list(libraries, " , "), [])
+  let (so_sel, so_shared) = manual_dispatch_selection(libraries, "", true)
+  assert_eq(so_sel, [])
+  assert_true(so_shared)
+  let (m_sel, m_shared) = manual_dispatch_selection(
+    libraries, "crc32,url", false,
+  )
+  assert_eq(m_sel, ["crc32", "url"])
+  assert_true(!m_shared)
+  let mut rejected_shared_only_mods = false
+  ignore(manual_dispatch_selection(libraries, "crc32", true)) catch {
+    _ => rejected_shared_only_mods = true
+  }
+  assert_true(rejected_shared_only_mods)
   println("CI matrix self-test passed")
+}
+
+///|
+/// Selects manual dispatch targets; `shared_only` requires empty `mod_list` and runs only Shared checks.
+fn manual_dispatch_selection(
+  libraries : Array[String],
+  mod_list : String,
+  shared_only : Bool,
+) -> (Array[String], Bool) raise {
+  if shared_only {
+    guard mod_list.trim() == "" else {
+      fail("CI_SHARED_ONLY requires an empty CI_MODULES list")
+    }
+    return ([], true)
+  }
+  if mod_list.trim() != "" {
+    let parsed = parse_module_list(libraries, mod_list)
+    guard !parsed.is_empty() else {
+      fail("CI_MODULES must name at least one module")
+    }
+    (parsed, false)
+  } else {
+    (libraries, true)
+  }
 }
 
 ///|
@@ -238,15 +275,9 @@ async fn main {
   let event = @env.get_env_var("CI_EVENT").unwrap_or("push")
   let (selected, shared) = if event == "workflow_dispatch" {
     let mod_list = @env.get_env_var("CI_MODULES").unwrap_or("")
-    if mod_list.trim() != "" {
-      let parsed = parse_module_list(libraries, mod_list)
-      guard !parsed.is_empty() else {
-        fail("CI_MODULES must name at least one module")
-      }
-      (parsed, false)
-    } else {
-      (libraries, true)
-    }
+    let shared_only = @env.get_env_var("CI_SHARED_ONLY").unwrap_or("false") ==
+      "true"
+    manual_dispatch_selection(libraries, mod_list, shared_only)
   } else {
     let base = @env.get_env_var("CI_BASE").unwrap_or("")
     let first_push = base == "" || base.all(char => char == '0')

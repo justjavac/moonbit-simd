@@ -1863,7 +1863,8 @@ fn wc_inventory_self_test() -> Unit raise {
 let port_module_dirs : Array[String] = [
   "hex", "xxhash", "blake3", "chacha20", "csv", "simsort", "levenshtein", "jsonscan",
   "transcode", "hashbrown", "lz4", "blake2", "sha256", "adler32", "varint", "snappy",
-  "poly1305", "aes", "sha512", "sha3",
+  "poly1305", "aes", "sha512", "sha3", "blake2s", "sha1", "md5", "chachapoly", "argon2",
+  "scrypt", "pbkdf2", "inflate", "bitunpack", "crc32c",
 ]
 
 ///|
@@ -1894,6 +1895,16 @@ fn port_reverse_env(dir : String) -> String raise {
     "aes" => "AES_BENCHMARK_REVERSE"
     "sha512" => "SHA512_BENCHMARK_REVERSE"
     "sha3" => "SHA3_BENCHMARK_REVERSE"
+    "blake2s" => "BLAKE2S_BENCHMARK_REVERSE"
+    "sha1" => "SHA1_BENCHMARK_REVERSE"
+    "md5" => "MD5_BENCHMARK_REVERSE"
+    "chachapoly" => "CHACHAPOLY_BENCHMARK_REVERSE"
+    "argon2" => "ARGON2_BENCHMARK_REVERSE"
+    "scrypt" => "SCRYPT_BENCHMARK_REVERSE"
+    "pbkdf2" => "PBKDF2_BENCHMARK_REVERSE"
+    "inflate" => "INFLATE_BENCHMARK_REVERSE"
+    "bitunpack" => "BITUNPACK_BENCHMARK_REVERSE"
+    "crc32c" => "CRC32C_BENCHMARK_REVERSE"
     other => fail("Unknown port module for reverse env: \{other}")
   }
 }
@@ -1921,6 +1932,16 @@ fn port_expected_count(dir : String) -> Int32 raise {
     "aes" => 36
     "sha512" => 36
     "sha3" => 36
+    "blake2s" => 36
+    "sha1" => 36
+    "md5" => 36
+    "chachapoly" => 36
+    "argon2" => 36
+    "scrypt" => 36
+    "pbkdf2" => 36
+    "inflate" => 36
+    "bitunpack" => 36
+    "crc32c" => 36
     other => fail("Unknown port module count: \{other}")
   }
 }
@@ -3171,6 +3192,788 @@ fn port_inventory(dir : String) -> Map[String, Json] raise {
         "kind": "stream",
       })
     }
+    "blake2s" => {
+      let impls = ["own-scalar", "own-simd", "mooncrypt"]
+      add_case("hash-empty", impls, 0, 0, {
+        "kind": "hash",
+        "input_bytes": 0,
+        "view_offset": 0,
+        "out_len": 32,
+        "key_bytes": 0,
+      })
+      add_case("hash-64", impls, 64, 0, {
+        "kind": "hash",
+        "input_bytes": 64,
+        "view_offset": 0,
+        "out_len": 32,
+        "key_bytes": 0,
+      })
+      add_case("hash-1k", impls, 1024, 0, {
+        "kind": "hash",
+        "input_bytes": 1024,
+        "view_offset": 0,
+        "out_len": 32,
+        "key_bytes": 0,
+      })
+      add_case("hash-4k-off1", impls, 4096, 1, {
+        "kind": "hash",
+        "input_bytes": 4096,
+        "view_offset": 1,
+        "out_len": 32,
+        "key_bytes": 0,
+      })
+      add_case("hash-64k", impls, 65536, 0, {
+        "kind": "hash",
+        "input_bytes": 65536,
+        "view_offset": 0,
+        "out_len": 32,
+        "key_bytes": 0,
+      })
+      add_case("hash-1m", impls, 1048576, 0, {
+        "kind": "hash",
+        "input_bytes": 1048576,
+        "view_offset": 0,
+        "out_len": 32,
+        "key_bytes": 0,
+      })
+      add_case("keyed-64k", impls, 65536, 0, {
+        "kind": "keyed",
+        "input_bytes": 65536,
+        "view_offset": 0,
+        "out_len": 32,
+        "key_bytes": 32,
+      })
+      add_case("hash-out16-64k", impls, 65536, 0, {
+        "kind": "hash",
+        "input_bytes": 65536,
+        "view_offset": 0,
+        "out_len": 16,
+        "key_bytes": 0,
+      })
+      add_case("stream-64k", impls, 65536, 1024, {
+        "kind": "stream",
+        "input_bytes": 65536,
+        "chunk_bytes": 1024,
+        "out_len": 32,
+        "key_bytes": 0,
+      })
+      add_case("stream-64k", impls, 65536, 4096, {
+        "kind": "stream",
+        "input_bytes": 65536,
+        "chunk_bytes": 4096,
+        "out_len": 32,
+        "key_bytes": 0,
+      })
+      add_case("stream-small-chunks", impls, 65536, 64, {
+        "kind": "stream",
+        "input_bytes": 65536,
+        "chunk_bytes": 64,
+        "out_len": 32,
+        "key_bytes": 0,
+      })
+      add_case("stream-1m", impls, 1048576, 16384, {
+        "kind": "stream",
+        "input_bytes": 1048576,
+        "chunk_bytes": 16384,
+        "out_len": 32,
+        "key_bytes": 0,
+      })
+    }
+    "sha1" => {
+      let impls = ["own-scalar", "own-simd", "core"]
+      add_case("hash-empty", impls, 0, 0, {
+        "kind": "hash",
+        "input_bytes": 0,
+        "view_offset": 0,
+      })
+      add_case("hash-64", impls, 64, 0, {
+        "kind": "hash",
+        "input_bytes": 64,
+        "view_offset": 0,
+      })
+      add_case("hash-1k", impls, 1024, 0, {
+        "kind": "hash",
+        "input_bytes": 1024,
+        "view_offset": 0,
+      })
+      add_case("hash-1k-off1", impls, 1024, 1, {
+        "kind": "hash",
+        "input_bytes": 1024,
+        "view_offset": 1,
+      })
+      add_case("hash-64k", impls, 65536, 0, {
+        "kind": "hash",
+        "input_bytes": 65536,
+        "view_offset": 0,
+      })
+      add_case("hash-1m", impls, 1048576, 0, {
+        "kind": "hash",
+        "input_bytes": 1048576,
+        "view_offset": 0,
+      })
+      add_case("batch-small", impls, 512, 16, {
+        "kind": "batch",
+        "total_input_bytes": 512,
+        "message_count": 16,
+        "message_bytes": 32,
+      })
+      add_case("batch-64x64", impls, 4096, 64, {
+        "kind": "batch",
+        "total_input_bytes": 4096,
+        "message_count": 64,
+        "message_bytes": 64,
+      })
+      add_case("batch-256x64", impls, 16384, 256, {
+        "kind": "batch",
+        "total_input_bytes": 16384,
+        "message_count": 256,
+        "message_bytes": 64,
+      })
+      add_case("batch-64x1k", impls, 65536, 64, {
+        "kind": "batch",
+        "total_input_bytes": 65536,
+        "message_count": 64,
+        "message_bytes": 1024,
+      })
+      add_case("stream-64k", impls, 65536, 4096, {
+        "kind": "stream",
+        "input_bytes": 65536,
+        "chunk_bytes": 4096,
+      })
+      add_case("stream-1m", impls, 1048576, 16384, {
+        "kind": "stream",
+        "input_bytes": 1048576,
+        "chunk_bytes": 16384,
+      })
+    }
+    "md5" => {
+      let impls = ["own-scalar", "own-simd", "core"]
+      add_case("hash-empty", impls, 0, 0, {
+        "kind": "hash",
+        "input_bytes": 0,
+        "view_offset": 0,
+      })
+      add_case("hash-64", impls, 64, 0, {
+        "kind": "hash",
+        "input_bytes": 64,
+        "view_offset": 0,
+      })
+      add_case("hash-1k", impls, 1024, 0, {
+        "kind": "hash",
+        "input_bytes": 1024,
+        "view_offset": 0,
+      })
+      add_case("hash-1k-off1", impls, 1024, 1, {
+        "kind": "hash",
+        "input_bytes": 1024,
+        "view_offset": 1,
+      })
+      add_case("hash-64k", impls, 65536, 0, {
+        "kind": "hash",
+        "input_bytes": 65536,
+        "view_offset": 0,
+      })
+      add_case("hash-1m", impls, 1048576, 0, {
+        "kind": "hash",
+        "input_bytes": 1048576,
+        "view_offset": 0,
+      })
+      add_case("batch-16x64", impls, 1024, 16, {
+        "kind": "batch",
+        "total_input_bytes": 1024,
+        "message_count": 16,
+        "message_bytes": 64,
+      })
+      add_case("batch-64x64", impls, 4096, 64, {
+        "kind": "batch",
+        "total_input_bytes": 4096,
+        "message_count": 64,
+        "message_bytes": 64,
+      })
+      add_case("batch-256x64", impls, 16384, 256, {
+        "kind": "batch",
+        "total_input_bytes": 16384,
+        "message_count": 256,
+        "message_bytes": 64,
+      })
+      add_case("batch-64x1k", impls, 65536, 64, {
+        "kind": "batch",
+        "total_input_bytes": 65536,
+        "message_count": 64,
+        "message_bytes": 1024,
+      })
+      add_case("stream-64k", impls, 65536, 4096, {
+        "kind": "stream",
+        "input_bytes": 65536,
+        "chunk_bytes": 4096,
+      })
+      add_case("stream-1m", impls, 1048576, 16384, {
+        "kind": "stream",
+        "input_bytes": 1048576,
+        "chunk_bytes": 16384,
+      })
+    }
+    "chachapoly" => {
+      let impls = ["own-scalar", "own-simd", "mooncrypt"]
+      add_case("seal-empty", impls, 0, 0, {
+        "kind": "seal",
+        "input_bytes": 0,
+        "view_offset": 0,
+        "aad_bytes": 0,
+      })
+      add_case("seal-64", impls, 64, 0, {
+        "kind": "seal",
+        "input_bytes": 64,
+        "view_offset": 0,
+        "aad_bytes": 0,
+      })
+      add_case("seal-1k", impls, 1024, 0, {
+        "kind": "seal",
+        "input_bytes": 1024,
+        "view_offset": 0,
+        "aad_bytes": 0,
+      })
+      add_case("seal-4k-off1", impls, 4096, 1, {
+        "kind": "seal",
+        "input_bytes": 4096,
+        "view_offset": 1,
+        "aad_bytes": 0,
+      })
+      add_case("seal-64k", impls, 65536, 0, {
+        "kind": "seal",
+        "input_bytes": 65536,
+        "view_offset": 0,
+        "aad_bytes": 0,
+      })
+      add_case("seal-1m", impls, 1048576, 0, {
+        "kind": "seal",
+        "input_bytes": 1048576,
+        "view_offset": 0,
+        "aad_bytes": 0,
+      })
+      add_case("seal-aad13-4k", impls, 4096, 0, {
+        "kind": "seal",
+        "input_bytes": 4096,
+        "view_offset": 0,
+        "aad_bytes": 13,
+      })
+      add_case("open-empty", impls, 0, 0, {
+        "kind": "open",
+        "input_bytes": 16,
+        "view_offset": 0,
+        "aad_bytes": 0,
+      })
+      add_case("open-64", impls, 64, 0, {
+        "kind": "open",
+        "input_bytes": 80,
+        "view_offset": 0,
+        "aad_bytes": 0,
+      })
+      add_case("open-1k", impls, 1024, 0, {
+        "kind": "open",
+        "input_bytes": 1040,
+        "view_offset": 0,
+        "aad_bytes": 0,
+      })
+      add_case("open-64k", impls, 65536, 0, {
+        "kind": "open",
+        "input_bytes": 65552,
+        "view_offset": 0,
+        "aad_bytes": 0,
+      })
+      add_case("open-aad13-4k", impls, 4096, 1, {
+        "kind": "open",
+        "input_bytes": 4112,
+        "view_offset": 1,
+        "aad_bytes": 13,
+      })
+    }
+    "argon2" => {
+      let impls = ["own-scalar", "own-simd", "mooncrypt"]
+      add_case("argon2id-l1-m32", impls, 32, 1, {
+        "kind": "argon2id",
+        "memory_kib": 32,
+        "passes": 1,
+        "lanes": 1,
+        "argon_kind": "argon2id",
+        "out_len": 32,
+      })
+      add_case("argon2id-l1-m64", impls, 64, 1, {
+        "kind": "argon2id",
+        "memory_kib": 64,
+        "passes": 1,
+        "lanes": 1,
+        "argon_kind": "argon2id",
+        "out_len": 32,
+      })
+      add_case("argon2id-l1-m64", impls, 64, 3, {
+        "kind": "argon2id",
+        "memory_kib": 64,
+        "passes": 3,
+        "lanes": 1,
+        "argon_kind": "argon2id",
+        "out_len": 32,
+      })
+      add_case("argon2id-l1-m128", impls, 128, 1, {
+        "kind": "argon2id",
+        "memory_kib": 128,
+        "passes": 1,
+        "lanes": 1,
+        "argon_kind": "argon2id",
+        "out_len": 32,
+      })
+      add_case("argon2id-l2-m64", impls, 64, 2, {
+        "kind": "argon2id",
+        "memory_kib": 64,
+        "passes": 2,
+        "lanes": 2,
+        "argon_kind": "argon2id",
+        "out_len": 32,
+      })
+      add_case("argon2id-l4-m64", impls, 64, 1, {
+        "kind": "argon2id",
+        "memory_kib": 64,
+        "passes": 1,
+        "lanes": 4,
+        "argon_kind": "argon2id",
+        "out_len": 32,
+      })
+      add_case("argon2id-l4-m64", impls, 64, 2, {
+        "kind": "argon2id",
+        "memory_kib": 64,
+        "passes": 2,
+        "lanes": 4,
+        "argon_kind": "argon2id",
+        "out_len": 32,
+      })
+      add_case("argon2id-l4-m128", impls, 128, 1, {
+        "kind": "argon2id",
+        "memory_kib": 128,
+        "passes": 1,
+        "lanes": 4,
+        "argon_kind": "argon2id",
+        "out_len": 32,
+      })
+      add_case("argon2d-l1-m64", impls, 64, 2, {
+        "kind": "argon2d",
+        "memory_kib": 64,
+        "passes": 2,
+        "lanes": 1,
+        "argon_kind": "argon2d",
+        "out_len": 32,
+      })
+      add_case("argon2d-l1-m64", impls, 64, 1, {
+        "kind": "argon2d",
+        "memory_kib": 64,
+        "passes": 1,
+        "lanes": 1,
+        "argon_kind": "argon2d",
+        "out_len": 32,
+      })
+      add_case("argon2i-l1-m64", impls, 64, 3, {
+        "kind": "argon2i",
+        "memory_kib": 64,
+        "passes": 3,
+        "lanes": 1,
+        "argon_kind": "argon2i",
+        "out_len": 32,
+      })
+      add_case("argon2i-l2-m64", impls, 64, 2, {
+        "kind": "argon2i",
+        "memory_kib": 64,
+        "passes": 2,
+        "lanes": 2,
+        "argon_kind": "argon2i",
+        "out_len": 32,
+      })
+    }
+    "scrypt" => {
+      let impls = ["own-scalar", "own-simd", "mooncrypt"]
+      add_case("scrypt-r1-p1", impls, 256, 1, {
+        "kind": "scrypt",
+        "n": 256,
+        "r": 1,
+        "p": 1,
+        "out_len": 32,
+      })
+      add_case("scrypt-r1-p1", impls, 1024, 1, {
+        "kind": "scrypt",
+        "n": 1024,
+        "r": 1,
+        "p": 1,
+        "out_len": 32,
+      })
+      add_case("scrypt-r4-p1", impls, 512, 1, {
+        "kind": "scrypt",
+        "n": 512,
+        "r": 4,
+        "p": 1,
+        "out_len": 32,
+      })
+      add_case("scrypt-r4-p1", impls, 1024, 1, {
+        "kind": "scrypt",
+        "n": 1024,
+        "r": 4,
+        "p": 1,
+        "out_len": 32,
+      })
+      add_case("scrypt-r8-p1", impls, 256, 1, {
+        "kind": "scrypt",
+        "n": 256,
+        "r": 8,
+        "p": 1,
+        "out_len": 32,
+      })
+      add_case("scrypt-r8-p1", impls, 512, 1, {
+        "kind": "scrypt",
+        "n": 512,
+        "r": 8,
+        "p": 1,
+        "out_len": 32,
+      })
+      add_case("scrypt-r4-p2", impls, 512, 2, {
+        "kind": "scrypt",
+        "n": 512,
+        "r": 4,
+        "p": 2,
+        "out_len": 32,
+      })
+      add_case("scrypt-r4-p4", impls, 256, 4, {
+        "kind": "scrypt",
+        "n": 256,
+        "r": 4,
+        "p": 4,
+        "out_len": 32,
+      })
+      add_case("scrypt-r8-p2", impls, 512, 2, {
+        "kind": "scrypt",
+        "n": 512,
+        "r": 8,
+        "p": 2,
+        "out_len": 32,
+      })
+      add_case("scrypt-r2-p1", impls, 1024, 1, {
+        "kind": "scrypt",
+        "n": 1024,
+        "r": 2,
+        "p": 1,
+        "out_len": 32,
+      })
+      add_case("scrypt-r4-p1", impls, 2048, 1, {
+        "kind": "scrypt",
+        "n": 2048,
+        "r": 4,
+        "p": 1,
+        "out_len": 32,
+      })
+      add_case("scrypt-r8-p1", impls, 1024, 1, {
+        "kind": "scrypt",
+        "n": 1024,
+        "r": 8,
+        "p": 1,
+        "out_len": 32,
+      })
+    }
+    "pbkdf2" => {
+      let impls = ["own-scalar", "own-simd", "core"]
+      add_case("pbkdf2-k32", impls, 16, 32, {
+        "kind": "pbkdf2",
+        "iter": 16,
+        "key_len": 32,
+      })
+      add_case("pbkdf2-k32", impls, 256, 32, {
+        "kind": "pbkdf2",
+        "iter": 256,
+        "key_len": 32,
+      })
+      add_case("pbkdf2-k32", impls, 1024, 32, {
+        "kind": "pbkdf2",
+        "iter": 1024,
+        "key_len": 32,
+      })
+      add_case("pbkdf2-k64", impls, 64, 64, {
+        "kind": "pbkdf2",
+        "iter": 64,
+        "key_len": 64,
+      })
+      add_case("pbkdf2-k64", impls, 256, 64, {
+        "kind": "pbkdf2",
+        "iter": 256,
+        "key_len": 64,
+      })
+      add_case("pbkdf2-k64", impls, 1024, 64, {
+        "kind": "pbkdf2",
+        "iter": 1024,
+        "key_len": 64,
+      })
+      add_case("pbkdf2-k128", impls, 64, 128, {
+        "kind": "pbkdf2",
+        "iter": 64,
+        "key_len": 128,
+      })
+      add_case("pbkdf2-k128", impls, 256, 128, {
+        "kind": "pbkdf2",
+        "iter": 256,
+        "key_len": 128,
+      })
+      add_case("pbkdf2-k128", impls, 1024, 128, {
+        "kind": "pbkdf2",
+        "iter": 1024,
+        "key_len": 128,
+      })
+      add_case("pbkdf2-k160", impls, 256, 160, {
+        "kind": "pbkdf2",
+        "iter": 256,
+        "key_len": 160,
+      })
+      add_case("pbkdf2-c16-k128", impls, 16, 128, {
+        "kind": "pbkdf2",
+        "iter": 16,
+        "key_len": 128,
+      })
+      add_case("pbkdf2-c4096-k64", impls, 4096, 64, {
+        "kind": "pbkdf2",
+        "iter": 4096,
+        "key_len": 64,
+      })
+    }
+    "inflate" => {
+      let impls = ["own-scalar", "own-simd", "gdeflate"]
+      add_case("d-stored-4k", impls, 4096, 0, {
+        "kind": "d",
+        "uncompressed_bytes": 4096,
+        "view_offset": 0,
+        "fixture": "python-zlib-level0",
+      })
+      add_case("d-fixed-4k", impls, 4096, 0, {
+        "kind": "d",
+        "uncompressed_bytes": 4096,
+        "view_offset": 0,
+        "fixture": "python-zlib-z-fixed",
+      })
+      add_case("d-text-16k", impls, 16384, 0, {
+        "kind": "d",
+        "uncompressed_bytes": 16384,
+        "view_offset": 0,
+        "fixture": "python-zlib-level6-text",
+      })
+      add_case("d-text-64k", impls, 65536, 0, {
+        "kind": "d",
+        "uncompressed_bytes": 65536,
+        "view_offset": 0,
+        "fixture": "python-zlib-level6-text",
+      })
+      add_case("d-zeros-64k", impls, 65536, 0, {
+        "kind": "d",
+        "uncompressed_bytes": 65536,
+        "view_offset": 0,
+        "fixture": "python-zlib-level6-zeros",
+      })
+      add_case("d-zeros-1m", impls, 1048576, 0, {
+        "kind": "d",
+        "uncompressed_bytes": 1048576,
+        "view_offset": 0,
+        "fixture": "python-zlib-level6-zeros",
+      })
+      add_case("d-random-64k", impls, 65536, 1, {
+        "kind": "d",
+        "uncompressed_bytes": 65536,
+        "view_offset": 1,
+        "fixture": "python-zlib-level6-random",
+      })
+      add_case("d-mixed-64k", impls, 65536, 0, {
+        "kind": "d",
+        "uncompressed_bytes": 65536,
+        "view_offset": 0,
+        "fixture": "python-zlib-level6-mixed",
+      })
+      add_case("d-text-1m", impls, 1048576, 0, {
+        "kind": "d",
+        "uncompressed_bytes": 1048576,
+        "view_offset": 0,
+        "fixture": "python-zlib-level6-text",
+      })
+      add_case("d-small-64", impls, 64, 0, {
+        "kind": "d",
+        "uncompressed_bytes": 64,
+        "view_offset": 0,
+        "fixture": "python-zlib-level6-text",
+      })
+      add_case("d-small-256", impls, 256, 0, {
+        "kind": "d",
+        "uncompressed_bytes": 256,
+        "view_offset": 0,
+        "fixture": "python-zlib-level6-text",
+      })
+      add_case("d-text-64k", impls, 65536, 1, {
+        "kind": "d",
+        "uncompressed_bytes": 65536,
+        "view_offset": 1,
+        "fixture": "python-zlib-level6-text",
+      })
+    }
+    "bitunpack" => {
+      let impls = ["own-scalar", "own-simd", "colenc"]
+      add_case("unpack", impls, 64, 12, {
+        "kind": "unpack",
+        "count": 64,
+        "bit_width": 12,
+        "packed_bytes": 96,
+        "input_bytes": 96,
+      })
+      add_case("unpack", impls, 64, 31, {
+        "kind": "unpack",
+        "count": 64,
+        "bit_width": 31,
+        "packed_bytes": 248,
+        "input_bytes": 248,
+      })
+      add_case("unpack", impls, 4096, 1, {
+        "kind": "unpack",
+        "count": 4096,
+        "bit_width": 1,
+        "packed_bytes": 512,
+        "input_bytes": 512,
+      })
+      add_case("unpack", impls, 4096, 8, {
+        "kind": "unpack",
+        "count": 4096,
+        "bit_width": 8,
+        "packed_bytes": 4096,
+        "input_bytes": 4096,
+      })
+      add_case("unpack", impls, 16384, 12, {
+        "kind": "unpack",
+        "count": 16384,
+        "bit_width": 12,
+        "packed_bytes": 24576,
+        "input_bytes": 24576,
+      })
+      add_case("unpack", impls, 16384, 17, {
+        "kind": "unpack",
+        "count": 16384,
+        "bit_width": 17,
+        "packed_bytes": 34816,
+        "input_bytes": 34816,
+      })
+      add_case("unpack", impls, 16384, 24, {
+        "kind": "unpack",
+        "count": 16384,
+        "bit_width": 24,
+        "packed_bytes": 49152,
+        "input_bytes": 49152,
+      })
+      add_case("unpack", impls, 16384, 32, {
+        "kind": "unpack",
+        "count": 16384,
+        "bit_width": 32,
+        "packed_bytes": 65536,
+        "input_bytes": 65536,
+      })
+      add_case("unpack", impls, 65536, 10, {
+        "kind": "unpack",
+        "count": 65536,
+        "bit_width": 10,
+        "packed_bytes": 81920,
+        "input_bytes": 81920,
+      })
+      add_case("unpack", impls, 65536, 21, {
+        "kind": "unpack",
+        "count": 65536,
+        "bit_width": 21,
+        "packed_bytes": 172032,
+        "input_bytes": 172032,
+      })
+      add_case("unpack", impls, 262144, 13, {
+        "kind": "unpack",
+        "count": 262144,
+        "bit_width": 13,
+        "packed_bytes": 425984,
+        "input_bytes": 425984,
+      })
+      add_case("unpack", impls, 262144, 32, {
+        "kind": "unpack",
+        "count": 262144,
+        "bit_width": 32,
+        "packed_bytes": 1048576,
+        "input_bytes": 1048576,
+      })
+    }
+    "crc32c" => {
+      let impls = ["own-scalar", "own-simd", "gaato"]
+      add_case("check-empty", impls, 0, 0, {
+        "kind": "check",
+        "input_bytes": 0,
+        "view_offset": 0,
+        "mode": "oneshot",
+      })
+      add_case("check-16", impls, 16, 0, {
+        "kind": "check",
+        "input_bytes": 16,
+        "view_offset": 0,
+        "mode": "oneshot",
+      })
+      add_case("check-64", impls, 64, 0, {
+        "kind": "check",
+        "input_bytes": 64,
+        "view_offset": 0,
+        "mode": "oneshot",
+      })
+      add_case("check-256", impls, 256, 0, {
+        "kind": "check",
+        "input_bytes": 256,
+        "view_offset": 0,
+        "mode": "oneshot",
+      })
+      add_case("check-4k", impls, 4096, 0, {
+        "kind": "check",
+        "input_bytes": 4096,
+        "view_offset": 0,
+        "mode": "oneshot",
+      })
+      add_case("check-4k-off1", impls, 4096, 1, {
+        "kind": "check",
+        "input_bytes": 4096,
+        "view_offset": 1,
+        "mode": "oneshot",
+      })
+      add_case("check-64k", impls, 65536, 0, {
+        "kind": "check",
+        "input_bytes": 65536,
+        "view_offset": 0,
+        "mode": "oneshot",
+      })
+      add_case("check-1m", impls, 1048576, 0, {
+        "kind": "check",
+        "input_bytes": 1048576,
+        "view_offset": 0,
+        "mode": "oneshot",
+      })
+      add_case("cont-64k", impls, 65536, 1024, {
+        "kind": "cont",
+        "input_bytes": 65536,
+        "chunk_bytes": 1024,
+        "mode": "continue",
+      })
+      add_case("cont-64k", impls, 65536, 4096, {
+        "kind": "cont",
+        "input_bytes": 65536,
+        "chunk_bytes": 4096,
+        "mode": "continue",
+      })
+      add_case("cont-1m", impls, 1048576, 16384, {
+        "kind": "cont",
+        "input_bytes": 1048576,
+        "chunk_bytes": 16384,
+        "mode": "continue",
+      })
+      add_case("cont-small-chunks", impls, 65536, 64, {
+        "kind": "cont",
+        "input_bytes": 65536,
+        "chunk_bytes": 64,
+        "mode": "continue",
+      })
+    }
     other => fail("Unknown port inventory: \{other}")
   }
   cases
@@ -3476,6 +4279,106 @@ fn port_comparison_deps(dir : String, _toolchain : String) -> Json raise {
           "api": "sum256(BytesView) on hash-*, Sha3::new256()/update/finish() (finish uses finish_copy so non-consuming) on stream-*, and sum256 per element into a fresh Array[Bytes] on batch-*",
         },
       ]
+    "blake2s" =>
+      [
+        {
+          "label": "mooncrypt",
+          "package": "moonbitstack/mooncrypt/hash/blake2",
+          "version": "0.5.2",
+          "license": "Apache-2.0",
+          "api": "hash(msg, kind=Blake2s, len=out_len, key=key) and Hasher::new(kind=Blake2s, len=out_len, key=key)/write/finish (finish is non-consuming on local copies in mooncrypt)",
+        },
+      ]
+    "sha1" =>
+      [
+        {
+          "label": "core",
+          "package": "moonbitlang/core/crypto/sha1",
+          "version": "bundled with recorded moonc",
+          "license": "Apache-2.0",
+          "api": "sum(BytesView) one-shot and Sha1() with update(BytesView)/finish() non-consuming (finish copies state and buffer in core)",
+        },
+      ]
+    "md5" =>
+      [
+        {
+          "label": "core",
+          "package": "moonbitlang/core/crypto/md5",
+          "version": "bundled with recorded moonc",
+          "license": "Apache-2.0",
+          "api": "sum(BytesView) one-shot and Md5() with update(BytesView)/finish() non-consuming (finish copies state and buffer in core)",
+        },
+      ]
+    "chachapoly" =>
+      [
+        {
+          "label": "mooncrypt",
+          "package": "moonbitstack/mooncrypt/aead/chachapoly",
+          "version": "0.5.2",
+          "license": "Apache-2.0",
+          "api": "ChaChaPoly::new(key) and seal(nonce~, plain~, aad~)/open(nonce~, cipher~, aad~) (seal non-raising on prevalidated 12-byte nonce, open raises on tag mismatch; both stateless on prebuilt ChaChaPoly)",
+        },
+      ]
+    "argon2" =>
+      [
+        {
+          "label": "mooncrypt",
+          "package": "moonbitstack/mooncrypt/kdf/argon2",
+          "version": "0.5.2",
+          "license": "Apache-2.0",
+          "api": "key(password, salt, kind=Argon2d|Argon2i|Argon2id, params=Params::new(memory~, passes~, lanes~), len=32) non-raising (memory in KiB, version 19 / 0x13)",
+        },
+      ]
+    "scrypt" =>
+      [
+        {
+          "label": "mooncrypt",
+          "package": "moonbitstack/mooncrypt/kdf/scrypt",
+          "version": "0.5.2",
+          "license": "Apache-2.0",
+          "api": "key(password, salt, params=Params::new(n~, r~, p~), len=32) non-raising RFC 7914 derivation",
+        },
+      ]
+    "pbkdf2" =>
+      [
+        {
+          "label": "core",
+          "package": "moonbitlang/core/crypto/pbkdf2",
+          "version": "bundled with recorded moonc",
+          "license": "Apache-2.0",
+          "api": "key(@crypto.Sha256, password~, salt~, iter~, key_len~) -> Bytes raise Pbkdf2Error (explicit Sha256 hash argument, non-consuming pure MoonBit HMAC loop)",
+        },
+      ]
+    "inflate" =>
+      [
+        {
+          "label": "gdeflate",
+          "package": "gaato/deflate",
+          "version": "0.4.1",
+          "license": "Apache-2.0",
+          "api": "decompress(input, max_output=...) raw DEFLATE RFC 1951 decoder (root package `gaato/deflate`, source dir `src`, raises CodecError; non-dictionary default)",
+        },
+      ]
+    "bitunpack" =>
+      [
+        {
+          "label": "colenc",
+          "package": "superbigcup325/colenc/primitives",
+          "version": "0.2.0",
+          "license": "Apache-2.0",
+          "api": "bit_unpack(data, bit_width, count, max_values=cap) -> Array[Int64] raise PrimitivesError (LSB-first contiguous, no group-of-8 padding at this layer) and bit_pack for roundtrip cross-checks",
+        },
+      ]
+    "crc32c" =>
+      [
+        {
+          "label": "gaato",
+          "package": "gaato/crc",
+          "version": "0.1.1",
+          "license": "Apache-2.0",
+          "api": "crc32c_update(crc: UInt32, data: BytesView) -> UInt32 (finalized-checksum continuation convention) and crc32c.checksum(BytesView)",
+        },
+      ]
     other => fail("Unknown port comparison deps: \{other}")
   }
 }
@@ -3688,6 +4591,106 @@ fn port_upstream(dir : String) -> Json raise {
         "scope": "FIPS 202 SHA3-256 only (rate 136 bytes, domain byte 0x06) one-shot, batch hash_many, and streaming using KeccakP-1600-times2 SIMD128 dual permutation and KeccakP-1600 ref-64bits scalar permutation (CC0 files); no SHAKE/cSHAKE/legacy Keccak",
         "timed": false,
       }
+    "blake2s" =>
+      {
+        "package": "RustCrypto blake2 (blake2s)",
+        "version": "0.10.6",
+        "repository": "https://github.com/RustCrypto/hashes",
+        "path_in_vcs": "blake2",
+        "revision": "1f727ce37ff40fa0cce84eb8543a45bdd3ca4a4e",
+        "license": "MIT",
+        "timed": false,
+      }
+    "sha1" =>
+      {
+        "package": "RustCrypto sha1",
+        "version": "0.10.7",
+        "repository": "https://github.com/RustCrypto/hashes",
+        "path_in_vcs": "sha1",
+        "revision": "0b32162344ab2bbc3749889370927ae49137d4ae",
+        "license": "MIT",
+        "timed": false,
+      }
+    "md5" =>
+      {
+        "package": "md5-simd",
+        "version": "0.1.0-commit.2291327a",
+        "repository": "https://github.com/ashbob999/md5-simd",
+        "path_in_vcs": ".",
+        "revision": "2291327a58d2cc3de3ac546bb80df9c2d78c4718",
+        "license": "MIT",
+        "timed": false,
+      }
+    "chachapoly" =>
+      {
+        "package": "chacha20poly1305",
+        "version": "0.10.1",
+        "repository": "https://github.com/RustCrypto/AEADs",
+        "path_in_vcs": "chacha20poly1305",
+        "revision": "c5c199953aba561261bed1c55f62b9c19d0f49cf",
+        "license": "MIT",
+        "timed": false,
+      }
+    "argon2" =>
+      {
+        "package": "phc-winner-argon2",
+        "version": "0.0.0-commit.f57e61e1",
+        "repository": "https://github.com/P-H-C/phc-winner-argon2",
+        "path_in_vcs": ".",
+        "revision": "f57e61e19229e23c4445b85494dbf7c07de721cb",
+        "license": "CC0-1.0",
+        "timed": false,
+      }
+    "scrypt" =>
+      {
+        "package": "scrypt",
+        "version": "0.12.0",
+        "repository": "https://github.com/RustCrypto/password-hashes",
+        "path_in_vcs": "scrypt",
+        "revision": "a795bf6f2dea6b9700fcc78f82a2ceaa19f36da7",
+        "license": "MIT",
+        "timed": false,
+      }
+    "pbkdf2" =>
+      {
+        "package": "RustCrypto pbkdf2",
+        "version": "0.12.2",
+        "repository": "https://github.com/RustCrypto/password-hashes",
+        "path_in_vcs": "pbkdf2",
+        "revision": "165f4a8907354e89dbdc0cab0545f4d7fe8a89bd",
+        "license": "MIT",
+        "timed": false,
+      }
+    "inflate" =>
+      {
+        "package": "zlib",
+        "version": "1.3.1",
+        "repository": "https://github.com/madler/zlib",
+        "path_in_vcs": ".",
+        "revision": "51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf",
+        "license": "Zlib",
+        "timed": false,
+      }
+    "bitunpack" =>
+      {
+        "package": "arrow bpacking",
+        "version": "27.0.0",
+        "repository": "https://github.com/apache/arrow",
+        "path_in_vcs": "cpp/src/arrow/util",
+        "revision": "c346f5f6a51cc6bf7b902d7d4dfd74050ab0e6ae",
+        "license": "Apache-2.0",
+        "timed": false,
+      }
+    "crc32c" =>
+      {
+        "package": "zlib-ng crc32 braid",
+        "version": "2.2.4-dev-commit.36f1c629",
+        "repository": "https://github.com/zlib-ng/zlib-ng",
+        "path_in_vcs": "arch/generic",
+        "revision": "36f1c6299900b4268d95c62cd764e68f1d1b7810",
+        "license": "Zlib",
+        "timed": false,
+      }
     other => fail("Unknown port upstream: \{other}")
   }
 }
@@ -3829,6 +4832,76 @@ fn port_workload_metadata(dir : String, reversed : Bool) -> Json raise {
         "input view byte offset in backing Bytes (0 or 1) for hash-* cases; number of messages N in the batch (16, 64, or 256, each of byte length size / N) for batch-* cases; pre-sliced write chunk byte size (4096 or 16384) for stream-* cases",
         "hash-* one-shot hash() or core sum256() returning fresh 32-byte Bytes; batch-* hash_many(views) allocating fresh Array[Bytes] and per-message digest Bytes vs core adapter allocating fresh Array[Bytes] and calling core sum256 per view; stream-* fresh Hasher::new / core Sha3::new256 per timed callback plus write over pre-sliced chunks and non-consuming digest()/finish(); all results kept via Bench keep",
         "core_and_batch_adaptation", "Comparison label core uses bundled moonbitlang/core/crypto/sha3 (compiled in this package as @core_sha3 to avoid alias collision with our own package). hash-* compares one-shot hash vs core sum256 on the same borrowed BytesView. batch-* compares our hash_many returning fresh Array[Bytes] against a core adapter allocating a fresh Array[Bytes] and calling core sum256 per message view inside timing (core has no dual-message SIMD batch API, so batch cases compare public batch-facing APIs with equal output allocations; document per-message loop cost). stream-* compares fresh streaming hashers with non-consuming finalization (verified finish_copy in core).",
+      )
+    "blake2s" =>
+      (
+        "input view byte length (uncompressed message bytes) for hash-*/keyed-* and total message bytes across pre-sliced write chunks for stream-*",
+        "view byte offset in backing Bytes (0 or 1) for hash-*/keyed-*, and target write chunk byte size (1024, 4096, 64, or 16384) for stream-*",
+        "Public hash(input, out_len=..., key=..., simd=...) (keyed iff key non-empty) or mooncrypt hash(view, kind=Blake2s, len=out_len, key=key) allocating fresh digest Bytes; stream-* constructs a fresh Blake2s/Hasher per timed callback for all labels, writes all pre-sliced chunks, and computes one final tag (ours non-consuming digest() on local copies, mooncrypt non-consuming finish() also on local copies), kept via Bench keep",
+        "blake2s_u32x4_and_stream_adaptation", "All cases use unkeyed BLAKE2s except keyed-64k which uses a fixed 32-byte key; keyed BLAKE2s prepends the zero-padded key block in both implementations. mooncrypt hash and Hasher::new use kind=Blake2s explicitly (default is Blake2b) and len=out_len explicitly. On native/wasm simd=true uses the V128 u32x4 row SIMD kernel for every compressed block including the final zero-padded block (no short-input cutoff, no scalar final-block fallback); on wasm-gc/js and simd=false it uses the scalar 10-round kernel.",
+      )
+    "sha1" =>
+      (
+        "input view byte length for hash-* cases, total byte count across all messages in the batch (size = N * per-message bytes) for batch-* cases, and total byte count across pre-sliced write chunks for stream-* cases",
+        "input view byte offset in backing Bytes (0 or 1) for hash-* cases, message count N (16, 64, or 256, each message of byte length size / N) for batch-* cases, and pre-sliced write chunk byte size (4096 or 16384) for stream-* cases",
+        "hash-* one-shot hash() or core sum() returning fresh 20-byte Bytes; batch-* hash_many(views) allocating fresh Array[Bytes] and per-message 20-byte digests vs core adapter allocating a fresh Array[Bytes] and calling core sum per message view; stream-* fresh Hasher::new / core Sha1() construction plus write/update over pre-sliced chunks and non-consuming digest()/finish(); all results kept via Bench keep",
+        "core_and_batch_adaptation", "Comparison label core uses bundled moonbitlang/core/crypto/sha1 (`sum` one-shot, `Sha1()` with `update`/`finish`; core `finish` copies `state` so it is non-consuming). Core has no SIMD batch API, so batch-* runs a per-message `sum` loop into a fresh Array[Bytes] inside timing for `core` while ours `hash_many` processes four independent messages per `i32x4` lane batch on native/wasm when `simd=true`. Single-stream `hash`/`Hasher` on native/wasm expands schedule in 4-word `i32x4` groups via overlapping V128 loads into hoisted `wbuf` scratch on every full 64-byte block (no byte threshold, `v128_load`/`v128_store` on private scratch only, no `i8x16_shuffle` on ours) and runs 80 scalar UInt32 rounds. Core `crypto/sha1` on native/wasm uses V128 `i32x4` schedule with `i8x16_shuffle` and scalar `UInt32` rounds (on native without SSSE3, `i8x16_shuffle` may lower to a scalar fallback). No hardware SHA-NI instructions are used.",
+      )
+    "md5" =>
+      (
+        "input view byte length for hash-* cases, total byte count across all messages in the batch (size = N * per-message bytes) for batch-* cases, and total byte count across pre-sliced write chunks for stream-* cases",
+        "input view byte offset in backing Bytes (0 or 1) for hash-* cases, message count N (16, 64, or 256, each message of byte length size / N) for batch-* cases, and pre-sliced write chunk byte size (4096 or 16384) for stream-* cases",
+        "hash-* one-shot hash() or core sum() returning fresh 16-byte Bytes; batch-* hash_many(views) allocating fresh Array[Bytes] and per-message 16-byte digests vs core adapter allocating a fresh Array[Bytes] and calling core sum per message view; stream-* fresh Hasher::new / core Md5() construction plus write/update over pre-sliced chunks and non-consuming digest()/finish(); all results kept via Bench keep",
+        "core_and_batch_adaptation", "Comparison label core uses bundled moonbitlang/core/crypto/md5 (`sum` one-shot, `Md5()` with `update`/`finish`; core `finish` copies `state` and `buf` so it is non-consuming). MD5 single-stream block chaining is serial and has a pure input-word permutation schedule, so `hash`/`Hasher` use scalar UInt32 rounds for both simd settings on all backends; only `hash_many` uses the ported 4-lane `V128` `i32x4` parallel MD5 kernel on native/wasm when simd=true (scalar remainder for N % 4 messages, scalar fallback on wasm-gc/js).",
+      )
+    "chachapoly" =>
+      (
+        "original plaintext byte length: for seal-* this is the input view byte length, and for open-* this is the recovered plaintext length while the input ciphertext-plus-tag view length is size + 16 bytes",
+        "input view byte offset in backing Bytes (0 or 1) for every case; AAD byte length is fixed per workload name (0 for seal-*/open-* without aad in the name, 13 for seal-aad13-4k and open-aad13-4k)",
+        "Prebuilt ChaChaPoly/Cipher objects constructed outside timing for all three labels (key schedule expanded once); timed call is one stateless seal(nonce, plain, aad~) or open(nonce, cipher, aad~) returning fresh exact-length Bytes (ciphertext||tag for seal, verified plaintext for open), plus Bench keep; no timed input conversion",
+        "aead_stateless_prebuilt_and_gib_basis", "AEAD variant is strictly RFC 8439 Section 2.8 (32-byte key, 12-byte nonce, 16-byte tag appended to ciphertext, block 0 first 32 bytes = Poly1305 one-time key, encryption counter starts at 1, MAC over aad || pad16(aad) || ct || pad16(ct) || le64(aad_len) || le64(ct_len)); not the 8-byte nonce 64-bit counter variant. Both ours and mooncrypt are stateless on prebuilt instances, so key setup is outside timing for all three labels. open-* inputs are pre-sealed ciphertext||tag slices (view offset param 0 or 1) prepared and verified outside timing. GiB/s uses original plaintext byte count for both seal and open (open reads size+16 ciphertext bytes).",
+      )
+    "argon2" =>
+      (
+        "memory cost parameter `memory` in kibibytes (1024-byte blocks); total memory blocks are rounded down to a multiple of 4*lanes per RFC 9106 / reference argon2",
+        "passes (iteration count) parameter; Argon2 variant (argon2d, argon2i, argon2id), lanes, and fixed out_len=32 bytes are encoded by workload name",
+        "Public key/password derivation call returning fresh tag Bytes (out_len=32 fixed): includes BLAKE2b-512 H0 initial hash, H' tag finalization, memory arena allocation of rounded memory KiB, and passes over blocks (slice/synchronizer order and pseudo-random reference index computation); all symmetric inside timing for every label, plus Bench keep",
+        "argon2_params_rounding_and_symmetric_arena", "Argon2 version is 19 (0x13) per RFC 9106 and mooncrypt (mooncrypt `version` constant is 19). `memory` is KiB and `blocks = 4 * lanes * (memory / (4 * lanes))`; every benchmark `memory` (32, 64, 128) is an exact multiple of 16 so it is also an exact multiple of 4*lanes for lanes 1, 2, 4 and no rounding ambiguity occurs. secret and ad are empty for all benchmark calls (non-empty secret/ad and RFC 9106 official KATs with secret/ad are covered in module correctness tests). Ours raises Argon2Error on invalid params whereas mooncrypt aborts on invalid params, so benchmark and cross-checks pass only valid parameters to mooncrypt. On native/wasm simd=true uses V128 i64x2 BlaMka fill_block (low-32 product via 0xFFFFFFFF-masked i64x2_mul (SSE2 pmuludq), no SSSE3 byte shuffle on native); on wasm-gc/js and simd=false scalar BlaMka (UInt64 BigInt on js). Fixed memory/pass budgets keep JS benchmark calibration bounded (max ~192 KiB-pass blocks per call). Lanes execute sequentially within each slice (pass -> slice -> lane); SIMD accelerates BlaMka inside each 1 KiB block and H0/H' BLAKE2b remain scalar.",
+      )
+    "scrypt" =>
+      (
+        "scrypt CPU/memory cost parameter N (must be a power of two >= 2); memory arena per parallel block is 128*N*r bytes",
+        "scrypt parallelization parameter p; r is fixed by workload name (r in 1, 2, 4, 8) and out_len=32 bytes is fixed",
+        "Public scrypt key derivation returning fresh 32-byte Bytes: includes initial PBKDF2-HMAC-SHA256 (iterations=1) producing 128*r*p bytes, p parallel ROMix/SMix runs over n iterations with BlockMix (Salsa20/8), final PBKDF2-HMAC-SHA256 (iterations=1), and fresh memory arena allocations inside timing symmetrically for all labels, plus Bench keep",
+        "scrypt_salsa20_core_and_pivoted_blockmix", "BlockMix ports RustCrypto scrypt 0.12.0 explicit SIMD backends `block_mix/sse2.rs` and `block_mix/simd128.rs` with `pivot.rs` `PIVOT_ABCD`/`INVERSE_PIVOT_ABCD` layout so in-register Salsa20/8 rounds use four i32x4 vectors (`a`, `b`, `c`, `d`) with lane-local rotate via i32x4 shift/or (no SSSE3 shuffle needed; lane permutes via SSE2-safe lane ops). Parameter checks on ours raise ScryptError instead of mooncrypt's abort on invalid n/r/p, so mooncrypt receives only valid parameters (n power of two >= 2, r>=1, p>=1). Both PBKDF2 rounds in scrypt use iteration count 1 per RFC 7914. simd=true on native/wasm uses V128 BlockMix kernel, wasm-gc/js and simd=false use scalar UInt32 BlockMix (no BigInt even on js since words are 32-bit).",
+      )
+    "pbkdf2" =>
+      (
+        "PBKDF2 iteration count `iter` (`c` per RFC 8018) applied identically to every derived block chain",
+        "derived key byte length `key_len` (32, 64, 128, or 160 bytes = 1, 2, 4, or 5 SHA-256 32-byte blocks; own-simd on vector backends uses 4-lane V128 groups only when `nblocks >= 4` (`key_len >= 97`) with `nblocks % 4` scalar tail blocks, so `key_len` 32 and 64 run scalar under all three labels)",
+        "Public key(password, salt, iter=..., key_len=..., simd=...) or core PBKDF2-HMAC-SHA256 derivation returning fresh exact-length Bytes (password block pad setup - benchmark password/salt are both 16 bytes so no >64 prehash branch is hit - ipad/opad midstate setup, block loops of iter HMAC-SHA256 PRF evaluations with XOR accumulation across U_1..U_c, and exact output copy into fresh Bytes) inside timing for all labels, plus Bench keep",
+        "pbkdf2_4lane_block_parallelism_and_hmac_setup", "Algorithm is strictly PBKDF2-HMAC-SHA256 (PRF = HMAC-SHA256, hLen=32, block index BE32) matching core `crypto/pbkdf2` `key(@crypto.Sha256, ...)` and RFC 8018. Independent PBKDF2 block indices are parallelized 4 at a time in i32x4 lanes on native/wasm when simd=true and nblocks >= 4 (key_len >= 97); for nblocks < 4 (benchmark key_len 32 and 64) own-simd also runs scalar, so V128 runs only on key_len=128 (1 group, 0 tail) and key_len=160 (1 group + 1 scalar block); remaining nblocks % 4 blocks run scalar tail. HMAC key prehash and pad absorption setup runs once per timed derivation for all labels (document exact precompute symmetry in README). core `key` raises Pbkdf2Error on invalid params; ours raises our own Pbkdf2Error; all benchmark params have iter >= 1 and key_len >= 1 so both succeed and core raising calls are unwrapped with `try!` on pre-verified fixtures inside non-raising timed closures. UInt32 arithmetic avoids BigInt on js (js and wasm-gc run scalar fallback).",
+      )
+    "inflate" =>
+      (
+        "original uncompressed output byte count produced per call (payload bytes for GiB/s throughput on both stored, compressed, and offset views)",
+        "compressed input view byte offset inside prebuilt backing Bytes (0 or 1); compressed fixture generator settings are fixed per workload (stored uses Python zlib level=0, fixed uses Z_FIXED strategy level=6, others Python zlib level=6 over the named deterministic content class)",
+        "Bounded raw DEFLATE decompression returning fresh exact-length Bytes: ours inflate(view, max_output=size, expected_size=size, simd=...) vs gaato decompression via @gdef.decompress with max_output=size on the identical prebuilt compressed view (compressed stream prepared outside timing; no timed compression or input materialization), plus Bench keep",
+        "gaato_raw_deflate_and_offline_python_fixtures", "Format is raw RFC 1951 DEFLATE only (no RFC 1950 zlib header/Adler-32 and no RFC 1952 gzip header/CRC32), matching gaato/deflate root package decompress (source `src`, not `src/zlib`). Compressed streams are generated offline by Python's C zlib (independent of both MoonBit decoders) with exact uncompressed lengths recorded and embedded as hex fixtures in the benchmark adapter; verify() confirms all three labels decode to the exact original uncompressed bytes. max_output=size and expected_size=size on ours bound output allocation to exact uncompressed size. On native/wasm simd=true uses V128 only for full 16-byte match-copy chunks with distance==1 (i8x16_splat) or distance>=16 (v128_load/v128_store) with exact writes; literals, Huffman decode/table build, 32-bit UInt32 bit-buffer refill, 2<=distance<=15 copies, and stored-block blit are shared across labels, and wasm-gc/js simd=true uses scalar match copy. Ours stops at first BFINAL=1 and ignores trailing whole bytes whereas gaato raises TrailingData on them; benchmark fixtures are clean exact single streams with zero unused data so all labels succeed identically.",
+      )
+    "bitunpack" =>
+      (
+        "number of integer values `count` unpacked from the packed LSB-first byte stream per call (output is a fresh Array[Int64] of length `count`)",
+        "bit width `bit_width` in bits per packed value (12, 31, 1, 8, 17, 24, 32, 10, 21, or 13); packed input byte length is `(count * bit_width) / 8` (all benchmark count*width products are exact multiples of 8)",
+        "Public bit-unpack call allocating fresh Array[Int64] of `count` values from packed LSB-first contiguous bits (ours unpack(view, bit_width, count, max_values=cap, simd=...) vs colenc bit_unpack(view, bit_width, count, max_values=cap)); no packing inside timing, identical borrowed BytesView slice at view offset 0 for all benchmark cases (unaligned subview offsets 0..7 covered in module correctness tests), plus Bench keep",
+        "bitunpack_lsb_first_packed_bytes_throughput", "Format is LSB-first contiguous bit packing with NO group-of-8 padding (Parquet bit-packed run value stream as defined by colenc primitives: value 0 in lowest bits of first byte, crossing byte boundaries contiguously). Our supported bit_width range is 0..=32 (outside raises InvalidBitWidth); all benchmark widths are in 1..32. max_values defaults to 16777216 on both ours and colenc (colenc DEFAULT_MAX_VALUES = 16777216, explicit max_values=16777216 or default passed identically; count <= 262144 << 16777216). GiB/s throughput basis is packed input bytes `(count * bit_width) / 8` (g.byte_count = packed input bytes), NOT output array bytes (`count * 8`). Unpack view offset is 0 for all groups (all `param` values are bit_width, none are offsets - param_meaning states bit_width). Cross-check tests verify exact equality with colenc bit_unpack across widths 0..32 and varied counts including non-multiples of 8 and view offsets 0..7 on all 4 backends on CI. Dispatch note: own-simd uses V128 i64x2 slot-uniform-shift unpacking only on native/wasm with simd=true, count >= 64, and bit_width in the 28 widths other than {8, 16, 32} (cycle = 8/gcd(w, 8) in {1,2,4,8}); widths 8, 16, 32 use specialized scalar fixed-stride loops for both own-scalar and own-simd, so benchmark width 8 and the two width 32 shapes run scalar under both labels.",
+      )
+    "crc32c" =>
+      (
+        "input view byte length in uncompressed checksum bytes for check-* one-shot calls and total byte count across all pre-sliced update chunks for cont-* loops",
+        "input view byte offset in backing Bytes (0 or 1) for check-* cases and pre-sliced update chunk byte size (1024, 4096, 16384, or 64) for cont-* cases",
+        "check-* one-shot crc32c(view, simd=...) or gaato crc32c_update(0, view) returning UInt32; cont-* loops over pre-sliced chunks calling crc32c_update(acc, chunk, simd=...) or gaato crc32c_update(acc, chunk) starting from finalized initial state 0 inside timing for all labels, keeping final UInt32 via Bench keep (UInt32 scalar return, no output Bytes allocation)",
+        "crc32c_finalized_state_and_no_hw_crc_instruction", "Polynomial is Castagnoli CRC-32C (normal 0x1EDC6F41, reflected 0x82F63B78), reflected input and output, raw initial register 0xFFFFFFFF and final XOR 0xFFFFFFFF, exposed publicly in finalized-checksum convention: crc32c(b\"123456789\") = 0xE3069283, crc32c(b\"\") = 0, and crc32c_update(crc, view) satisfies crc32c_update(0, view) == crc32c(view) and crc32c_update(crc32c_update(0, a), b) == crc32c(a || b). This matches gaato `crc32c_update(crc, view)` exactly (gaato internal update_bytes starts with c = crc ^ 0xFFFFFFFF and returns c ^ 0xFFFFFFFF, with crc32c_update(0, b\"123456789\") == 0xE3069283 verified in gaato source). NO SSE4.2 `crc32` hardware instruction or PCLMULQDQ is assumed (portable V128 and table/SWAR braid only, so vector kernels work on SSE2 baseline and Wasm SIMD128). On wasm-gc/js simd=true falls back to scalar table path. Dispatch detail: own-scalar is scalar slice-by-8 on all backends; own-simd braid uses SIMD_MIN_LEN=256 bytes on native/wasm (views <256 B and 64-byte continuation chunks run slice-by-8 under both labels).",
       )
     other => fail("Unknown port workload metadata: \{other}")
   }

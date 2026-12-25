@@ -1,0 +1,28 @@
+// Generated file, DON'T EDIT IT
+package "justjavac/inflate"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn inflate(BytesView, max_output~ : Int32, expected_size? : Int32, simd? : Bool) -> Bytes raise InflateError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror InflateError {
+  OutputOverflow(limit~ : Int32)
+  LengthMismatch(expected~ : Int32, actual~ : Int32)
+  Truncated(offset~ : Int32)
+  InvalidBlockType(offset~ : Int32)
+  InvalidHuffman(offset~ : Int32)
+  InvalidDistance(offset~ : Int32)
+}
+pub fn InflateError::to_string(Self) -> String
+pub impl Show for InflateError
+
+// Types and methods
+
+// Type aliases
+
+// Traits

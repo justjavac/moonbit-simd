@@ -1,0 +1,133 @@
+justjavac/inflate provenance and attribution
+============================================
+
+Project license: MIT (see LICENSE; Copyright (c) 2026 justjavac) for original
+MoonBit source, API design, tests, and documentation. Portions of the DEFLATE
+decompression algorithm, canonical Huffman decoding table construction, and
+associated constant tables are adapted from C `zlib` 1.3.1 and remain under the
+zlib license (full license text in `LICENSE-ZLIB`, byte-identical to upstream
+`LICENSE`).
+
+Upstream library and revision
+-----------------------------
+- Library: zlib
+- Version / tag: 1.3.1 (`v1.3.1`)
+- Repository: https://github.com/madler/zlib
+- Revision (commit): 51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf
+- Path in VCS: `.` (`inftrees.c`, `inftrees.h`, `inffast.c`, `inflate.c`,
+  `inffixed.h`, `inflate.h`)
+- Upstream license: zlib license (`LICENSE-ZLIB`)
+- Copyright notices:
+    zlib: Copyright (C) 1995-2022 Jean-loup Gailly and Mark Adler
+    inflate.c / inftrees.c: inflate 1.3.1 Copyright 1995-2024 Mark Adler
+  Jean-loup Gailly <jloup@gzip.org>, Mark Adler <madler@alumni.caltech.edu>
+
+This software is provided 'as-is', without any express or implied warranty. In
+no event will the authors be held liable for any damages arising from the use
+of this software.
+
+Altered source versions notice (zlib license condition 2): this module is a
+pure MoonBit reimplementation/adaptation and is NOT the original C zlib
+software. Changes and adaptations are plainly marked below and summarized in
+`README.md`.
+
+Exact upstream files and elements adapted
+-----------------------------------------
+1. `inftrees.c` and `inftrees.h` (`inflate_table`, `code`, `MAXBITS`,
+   `ENOUGH_LENS = 852`, `ENOUGH_DISTS = 592`):
+   - Histogram counting (`count[0..15]`), shortest/longest code search and root
+     bit clamping (`root` bounded by `min` and `max` code lengths).
+   - All-zero lengths (`max == 0`) two-entry invalid-marker table (`op=64`,
+     `bits=1`, `val=0`) returning root bits `1`.
+   - Kraft-sum availability check (`left = (left << 1) - count[len]`): rejects
+     over-subscribed sets (`left < 0`) and incomplete sets
+     (`left > 0 && (type == CODES || max != 1)`), thereby permitting single-code
+     length-1 literal/distance trees (`max == 1`) and all-zero distance trees.
+   - Counting-sort symbol order (`offs[]`, `work[]` by length then symbol order),
+     two-level root table plus sub-table layout, replicated leaf fills,
+     backwards `huff` bit increment, sub-table size lookahead loop, `ENOUGH_LENS`
+     / `ENOUGH_DISTS` table space bounds, and trailing incomplete entry fill.
+   - Constant tables copied verbatim into `inflate/constants.mbt`:
+     `lbase[31]`, `lext[31]` (including `203` and `77` `BUILDFIXED` markers for
+     reserved symbols 286/287), `dbase[32]`, `dext[32]`. In `inflate/huffman.mbt`
+     entries are packed into one `UInt32` `(val << 16) | (op << 4) | bits`
+     instead of C's 4-byte `struct code { op, bits, val }`.
+2. `inffast.c` (`inflate_fast`):
+   - `dolen` / `dodist` table entry dispatch structure and operation flag
+     meanings (`op == 0` literal, `op & 16` length/distance base with low 4 bits
+     giving extra bit count, `(op & 64) == 0` sub-table link, `op & 32`
+     end-of-block `op == 96`, `op == 64` invalid marker, `lext` `203`/`77` and
+     `dext` `64` reserved-symbol entries), sub-table offset indexing after
+     dropping root bits, and length/distance extra-bit extraction from an
+     LSB-first bit accumulator (`hold`).
+   - Distance history check (`dist > produced output` rejected as invalid
+     distance too far back).
+3. `inflate.c` (raw `inflate()` modes; RFC 1950 wrapper header/checksum modes
+   intentionally excluded via raw `windowBits = -15` scope):
+   - `TYPE`/`TYPEDO` block header bits `BFINAL` (1 bit) and `BTYPE` (2 bits:
+     0 stored, 1 fixed, 2 dynamic, 3 invalid -> `InvalidBlockType`).
+   - `STORED`/`COPY` byte-boundary alignment (`BYTEBITS`), little-endian `LEN` /
+     `NLEN` 16-bit fields with `(LEN ^ NLEN) == 0xFFFF` check, and bulk block
+     copy (`zmemcpy` mapped to MoonBit `FixedArray.blit_from_bytes`).
+   - `TABLE` `HLIT = bits(5) + 257`, `HDIST = bits(5) + 1`,
+     `HCLEN = bits(4) + 4` and zlib's non-`PKZIP_BUG_WORKAROUND` limits
+     `nlen > 286 || ndist > 30` (matching C zlib `inflate.c` line 907).
+   - `order[19]` code-length permutation
+     `[16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15]`, 3-bit code-length code
+     lengths, `LENLENS`/`CODELENS` repeat symbols 16 (previous length 3..6,
+     invalid at position 0), 17 (zeros 3..10), 18 (zeros 11..138) with repeat
+     overflow checks, and `lens[256] == 0` missing end-of-block check.
+   - `fixedtables` RFC 1951 §3.2.6 code lengths (`0..143` length 8, `144..255`
+     length 9, `256..279` length 7, `280..287` length 8; distances `0..31`
+     length 5) built once at module initialization through the ported
+     `inflate_table` with root bit requests 9 (literal/length) and 5 (distance,
+     matching `fixedtables` `distbits = 5`). Upstream `inffixed.h` was used
+     offline to cross-check our programmatically built fixed tables entry by
+     entry (including `makefixed()`'s formatting rule replacing `op=203/77`
+     with `64` at indices `(low & 127) == 99`); `inffixed.h` is not embedded.
+
+Original MoonBit changes relative to C zlib (zlib license conditions 1 and 2)
+---------------------------------------------------------------------------
+- Pure MoonBit implementation: no C, C++, Rust, assembly, `extern` FFI, native
+  stubs, or C runtime window/struct dependency. Sliding history is the decoder's
+  own output buffer (`distance <= out_pos` check; no separate circular window
+  or preset dictionary copy path).
+- Unified table-driven inner loop with explicit `bits` bit-count guards and
+  `Truncated(offset=data.length())` input-exhaustion reporting instead of
+  `inffast.c`'s 6-byte/258-byte fast-path split plus `inflate.c` slow loop.
+  Refill loops keep `bits` in `0..31` inside a `UInt32` accumulator so JavaScript
+  uses native 32-bit numbers rather than `UInt64` BigInts.
+- Bounded output API `inflate(data, max_output~, expected_size~, simd~)` with
+  `max_output` write-time cap (`OutputOverflow`), optional exact uncompressed
+  length assertion (`LengthMismatch`), exact-capacity preallocation when
+  `expected_size >= 0`, and fresh exact-length `Bytes` returns.
+- Trailing data policy: stops immediately at completion of the `BFINAL=1`
+  block and ignores remaining padding bits and trailing whole bytes (raw
+  DEFLATE semantics; differs from C zlib's caller-`avail_in` reporting and from
+  `gaato/deflate` `decompress`, which raises `TrailingData`).
+- Overlap-safe exact-write scalar and `V128` match copy kernels (`i8x16_splat`
+  for distance 1 and 16-byte non-overlapping `v128_load`/`v128_store` for
+  distance >= 16 on `native`/`wasm` with `simd=true`) with no wild-copy overrun
+  past `out_pos + len` and no SSSE3 shuffle/swizzle assumptions.
+- Error type `InflateError` (`OutputOverflow`, `LengthMismatch`, `Truncated`,
+  `InvalidBlockType`, `InvalidHuffman`, `InvalidDistance`) with view-relative
+  byte offsets and `Eq`/`Debug`/`Show`/`to_string`.
+
+Benchmark fixtures and module test vectors
+------------------------------------------
+Offline compressed fixtures in `benchmarks/inflate/fixtures_wbtest.mbt` and
+expected raw DEFLATE vectors in `inflate/vectors_test.mbt` were generated by
+Python 3 standard library `zlib` (C zlib **1.3.1** oracle) using
+`zlib.compressobj(level=..., method=zlib.DEFLATED, wbits=-15, ...)` with raw
+RFC 1951 output only, and verified with `zlib.decompress(raw, -15)`. Python
+standard library `zlib` is licensed under the Python Software Foundation
+License; compressed test data produced by the codec is not subject to source
+code licensing restrictions. Crafted RFC-valid and malformed bitstreams in the
+tests were constructed by an original Python RFC 1951 bit writer and checked
+with C `zlib.decompress`.
+
+Pure MoonBit statement
+----------------------
+Production code in this module is 100% pure MoonBit; no C, C++, Rust, assembly,
+FFI bindings, native stubs, or native-library dependencies are included or used
+as implementation shortcuts.

@@ -1,0 +1,9 @@
+import {
+  "justjavac/crc32c",
+  "gaato/crc" @gcrc,
+  "moonbitstack/mooncrypt/sum/crc32" @mc_crc,
+  "moonbitlang/core/bench",
+  "moonbitlang/core/env",
+} for "wbtest"
+
+supported_targets = "native + wasm + wasm-gc + js"
