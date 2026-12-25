@@ -427,6 +427,17 @@ Scoped verification run during development (all passing):
   unique case names in forward and reverse order with finite non-negative means
   and `runs`/`batch_size` metadata.
 
+## Performance summary (CI snapshot)
+
+All ratios below come from CI (`workflow_dispatch` [run 51725126404](https://github.com/justjavac/moonbit-simd/actions/runs/51725126404), `run_attempt=1`, source commit [`1e3deb5`](https://github.com/justjavac/moonbit-simd/commit/1e3deb5cf2f1bd126645176ae8787510bf4b91ae)) covering 3 OSes x 4 backends x 36 cases per backend. Full tables, means, CVs, and unrounded data are in [BENCHMARK.md](BENCHMARK.md) and [BENCHMARK-DATA.json](BENCHMARK-DATA.json). Within this module all three OS records share one `run_id`, attempt, and source commit; the five batch-6 modules were measured in separate per-module runs, so `run_id` differs across them.
+
+Runners: Linux x86-64 (Intel Xeon 6975P-C), macOS ARM64 (`Apple M1 (Virtual)`), Windows x86-64 (AMD EPYC 9V74). CV >= 5% appears on 35/108 native, 34/108 wasm, 51/108 wasm-gc, and 51/108 js summaries (mostly tiny `ns` and macOS cases); Linux bulk ratios below have CV <= 0.5%.
+
+- **Beats `mooncrypt` on every case on all four backends**: `best-ours` medians span 1.26-3.07x native, 1.88-46.95x wasm, 1.23-1.52x wasm-gc, and 1.61-5.24x js. Even `own-scalar` wins ~14x on `wasm` bulk because `mooncrypt` slices a fresh `BytesView` (`data[at:at+16]`) and calls `block` per 16-byte block with checked array indexing while ours keeps limbs in registers over intrinsic word loads.
+- **SIMD wins on `wasm` and ARM64 `native` bulk**: `wasm` `SIMD/scalar` is **1.71-2.11x** on >= 4 KiB inputs and 4 KiB+ streams (`mac-1m` 2.08x; ~1.59 Linux / ~3.60 macOS / ~2.08 Windows); macOS native `mac-1m` reaches **4.02x** (NEON `umull` wide multiplies; 840 -> 209 us, CV 6.7%/2.7%). x86 native SSE2 bulk `SIMD/scalar` is **~1.40-1.42x** (SSE2 `pmuludq` only multiplies even lanes, forcing extra lane shuffles).
+- **Weak SIMD case - 64-65 byte native writes**: `stream-small-chunks` (`param=64`) `SIMD/scalar` is **0.82 Linux / 0.80 Windows native** (Linux CV 0.2-0.3%), and `stream-unaligned-chunks` (`param=65`) is **0.93 / 0.91**. Every 64-byte group reloads and stores all 20 `V128` lane words into `lanes` plus buffer copies, costing more on x86 SSE2 than scalar register limb loops (still ~2.03x faster than `mooncrypt`). Prefer `simd=false` for tiny native writes.
+- **Scalar-policy short inputs and non-SIMD backends**: `mac` below 1024 B on native / 128 B on `wasm` runs scalar for both labels, so `mac-empty`/`mac-64` `SIMD/scalar` ~1.0 (sub-us spreads are layout noise). `wasm-gc`/`js` `simd=true` falls back to scalar (`SIMD/scalar` ~1.0).
+
 ## References and attribution
 
 - RFC 8439: <https://www.rfc-editor.org/rfc/rfc8439> (Section 2.5 Poly1305,

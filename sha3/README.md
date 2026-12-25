@@ -369,6 +369,17 @@ Validation uses scoped commands (`moon check ./sha3 --target all --deny-warn`,
 and `-t` runtime logs). Local native coverage reached 100% of native-compiled
 production lines (99.45% Cobertura `line-rate` including non-native `#cfg` lines).
 
+## Performance summary (CI snapshot)
+
+All ratios below come from CI (`workflow_dispatch` [run 51731325513](https://github.com/justjavac/moonbit-simd/actions/runs/51731325513), `run_attempt=1`, source commit [`1e3deb5`](https://github.com/justjavac/moonbit-simd/commit/1e3deb5cf2f1bd126645176ae8787510bf4b91ae)) covering 3 OSes x 4 backends x 36 cases per backend. Full tables, means, CVs, and unrounded data are in [BENCHMARK.md](BENCHMARK.md) and [BENCHMARK-DATA.json](BENCHMARK-DATA.json). Within this module all three OS records share one `run_id`, attempt, and source commit; the five batch-6 modules were measured in separate per-module runs, so `run_id` differs across them.
+
+Runners: Linux x86-64 (Intel Xeon Platinum 8573C), macOS ARM64 (`Apple M1 (Virtual)`), Windows x86-64 (AMD EPYC 9V74). Noise caveat: Linux has **0/36** CV >= 5% on native/wasm/wasm-gc and Windows 0-1/36, but **macOS has 36/36 CV >= 5% on native/wasm/wasm-gc** (shared VM contention), so cite Linux/Windows clean ratios below rather than macOS spikes.
+
+- **Single-stream `hash` and `Hasher` run the scalar permutation for BOTH `simd=false` and `simd=true`** on all backends (single-stream `V128` was measured slower in design probes). Thus `hash-*` and `stream-*` have `SIMD/scalar` **~1.00x** by design and sit at near parity with core `crypto/sha3` (`best-ours vs core` ~0.97-1.00 native, ~0.95-1.03 wasm, 1.02-1.05 wasm-gc, ~1.0 js).
+- **Where `hash_many` SIMD helps**: only multi-block batches sharing full 136-byte blocks - `batch-64x1k` (64 x 1 KiB) `SIMD/scalar` is **1.07 Linux / 1.03 Windows native** and **1.13 Linux / 1.29 Windows wasm** (low CV). Gain is capped below 2x because `i64x2` holds 2 states, vector rotates use shift+shift+or instead of one `rol`, and only the common 7-block prefix is vectorized.
+- **Weak SIMD case - batches of `< 136 B` messages**: `batch-small` (32 B), `batch-64x64` (64 B), and `batch-256x64` (64 B) have `common = 0` shared full blocks and execute **zero** `keccak_times2` calls, yet `hash_pair_simd_into` still zeroes 25 `V128` slots and extracts/stores 50 lane words per pair before scalar finishing. Low-CV `SIMD/scalar` is **0.95-0.99 native** and **0.92-0.95 wasm** (`batch-small` 0.92 wasm on both Linux and Windows) - slower than `simd=false`. Use `simd=false` for short-message batches on native/wasm.
+- **vs `core` on small batches**: even our scalar batch loop beats `core`'s per-message `sum256` `Sponge` allocation (`own-scalar` vs `core` ~1.03-1.19x on Linux/Windows small batches via one reused 25-word scratch); `wasm-gc`/`js` `hash_many` uses scalar fallback (`SIMD/scalar` ~1.0, near parity with `core`).
+
 ## References
 
 - FIPS PUB 202, *SHA-3 Standard: Permutation-Based Hash and Extendable-Output

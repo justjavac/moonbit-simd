@@ -273,6 +273,16 @@ benchmarks against `moonbitstack/mooncrypt/hash/sha2` with `kind = Sha512` run i
 measured comparisons are in [BENCHMARK.md](BENCHMARK.md) and
 [BENCHMARK-DATA.json](BENCHMARK-DATA.json).
 
+## Performance summary (CI snapshot)
+
+All ratios below come from CI (`workflow_dispatch` [run 51723055449](https://github.com/justjavac/moonbit-simd/actions/runs/51723055449), `run_attempt=1`, source commit [`1e3deb5`](https://github.com/justjavac/moonbit-simd/commit/1e3deb5cf2f1bd126645176ae8787510bf4b91ae)) covering 3 OSes x 4 backends x 36 cases per backend. Full tables, means, CVs, and unrounded data are in [BENCHMARK.md](BENCHMARK.md) and [BENCHMARK-DATA.json](BENCHMARK-DATA.json). Within this module all three OS records share one `run_id`, attempt, and source commit; the five batch-6 modules were measured in separate per-module runs, so `run_id` differs across them.
+
+Runners: Linux x86-64 (AMD EPYC 9V74), macOS ARM64 (`Apple M1 (Virtual)`), Windows x86-64 (AMD EPYC 7763). CV >= 5% affects 29/108 native, 44/108 wasm, 62/108 wasm-gc, and 37/108 js summaries (Linux `wasm-gc` bulk CV is 0.2-0.4%).
+
+- **Strong on `native`/`wasm`**: `SIMD/scalar` medians **1.27-1.33x native** and **1.26-1.53x `wasm`** (vectorized `i64x2` `W+K` schedule feeding scalar rounds). Against `mooncrypt`, `best-ours` is **2.16-2.76x native** and **1.76-2.36x wasm** (even our scalar wins 1.72-2.05x because `mooncrypt` byte-copies into `s.buf` and allocates an 80-word `w` array per block).
+- **Weak on `js` - 0.33-0.41x of `mooncrypt` (~2.4-3x slower) on every case**: our unrolled `compress_scalar_blocks` compiles to **90,884 bytes of V8 bytecode**, above V8's default `--max-optimized-bytecode-size` of **61,440** (verified via `node --print-bytecode` and `node --v8-options`), so it never reaches TurboFan. It also calls `sig0/1`/`sum0/1` as non-inlined functions with nested `BigInt.asUintN` and 16 DataView `getBigUint64` calls per block. `mooncrypt`'s 6.2 KB loop-based `wide__block` fits TurboFan.
+- **Weak on `wasm-gc` - `best-ours` 0.71-0.80x on bulk** (Linux `hash-1m` 6091 vs 4374 us, CV 0.2-0.4%): release `wasm-gc` `.wasm` inspection shows our unrolled body is 20,030 bytes with **192 static `call` instructions** (`sig0/1`/`sum0/1` not inlined by moonc on `wasm-gc`) versus `mooncrypt`'s 861-byte loop with **0 calls**. `SIMD/scalar` is ~1.0 on `wasm-gc`/`js` (scalar fallback for both labels).
+
 ## References
 
 - FIPS PUB 180-4, Secure Hash Standard, section 5.3.5 (SHA-512 IV), section 4.2.3

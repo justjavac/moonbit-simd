@@ -250,6 +250,16 @@ every lane offset, exact error variants and messages, key non-retention, deep
 `copy()` semantics, unaligned views ending at buffer end, and whitebox SIMD canary
 and scratch-free batch tests.
 
+## Performance summary (CI snapshot)
+
+All ratios below come from CI (`workflow_dispatch` [run 51722245977](https://github.com/justjavac/moonbit-simd/actions/runs/51722245977), `run_attempt=1`, source commit [`1e3deb5`](https://github.com/justjavac/moonbit-simd/commit/1e3deb5cf2f1bd126645176ae8787510bf4b91ae)) covering 3 OSes x 4 backends x 36 cases per backend. Full tables, means, CVs, and unrounded data are in [BENCHMARK.md](BENCHMARK.md) and [BENCHMARK-DATA.json](BENCHMARK-DATA.json). Within this module all three OS records share one `run_id`, attempt, and source commit; the five batch-6 modules were measured in separate per-module runs, so `run_id` differs across them.
+
+Runners: Linux x86-64 (AMD EPYC 9V45), macOS ARM64 (`Apple M1 (Virtual)`), Windows x86-64 (AMD EPYC 9V45). CV >= 5% affects ~1/3 of cases per backend (36/108 native, 35/108 wasm, 36/108 wasm-gc, 33/108 js); multi-x gaps are consistent across OSes.
+
+- **Beats `mooncrypt` everywhere**: `js` **`29.5-35.1x`** faster on every case (our scalar `u32` 2-block bit-planes vs `mooncrypt` CT64 `UInt64` bitslice which becomes BigInt on JS); `wasm` **8.5-8.9x** on bulk ECB and **9.4-10.0x** on CTR; `native` **2.59-3.96x** on 64 KiB-1 MiB ECB/CTR (and 1.42x at 64 B); `wasm-gc` **1.17-1.40x**.
+- **SIMD speedup**: `SIMD/scalar` on `native`/`wasm` bulk is **~1.8-2.3x** (8 blocks per `V128` `i64x2` pass vs 2 blocks per scalar `u32` pass; input/output plane packing via shifts/lane extracts and output allocation temper the 4x width ratio).
+- **Weak / flat cases and causes**: `ecb128-enc-64` (4 blocks) has `SIMD/scalar` ~1.0 because `< 8` blocks use the scalar tail kernel for both labels (`encrypt_block` single-block is also scalar by policy). `wasm-gc`/`js` `simd=true` is scalar fallback (`SIMD/scalar` ~1.0); on `wasm-gc` our margin over `mooncrypt` narrows to 1.17-1.40x (`ecb256` 1.17-1.21x) because native `i64` CT64 has no BigInt penalty there.
+
 ## Benchmarks
 
 Comparison methodology, workload definitions, and measured results against

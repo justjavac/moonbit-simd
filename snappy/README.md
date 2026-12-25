@@ -353,6 +353,18 @@ entries at `5%..8%`, which are possible noise per project rules):
   backends (`native`, `wasm`, `wasm-gc`, `js`) live in
   `benchmarks/snappy/*_wbtest.mbt` alongside the 36-case benchmark harness.
 
+## Performance summary (CI snapshot)
+
+All ratios below come from CI (`workflow_dispatch` [run 51722215242](https://github.com/justjavac/moonbit-simd/actions/runs/51722215242), `run_attempt=1`, source commit [`1e3deb5`](https://github.com/justjavac/moonbit-simd/commit/1e3deb5cf2f1bd126645176ae8787510bf4b91ae)) covering 3 OSes x 4 backends x 36 cases per backend. Full tables, per-case means, CVs, and unrounded JSON are in [BENCHMARK.md](BENCHMARK.md) and [BENCHMARK-DATA.json](BENCHMARK-DATA.json). Within this module all three OS records share one `run_id`, attempt, and source commit; the five batch-6 modules were measured in separate per-module runs, so `run_id` differs across those modules.
+
+Runners: Linux x86-64 (Intel Xeon Platinum 8573C), macOS ARM64 (`Apple M1 (Virtual)`), Windows x86-64 (AMD EPYC 9V45). Shared-runner CV >= 5% occurs on 39/108 native, 35/108 wasm, 44/108 wasm-gc, and 56/108 js summaries (mostly macOS VM).
+
+Ratios below use `best-ours vs gaato` = `gaato` time / best `own-*` time and `SIMD/scalar` = `own-scalar` time / `own-simd` time (above 1 = ours or SIMD faster, 3-OS medians of mean-time ratios):
+
+- **Strong vs `gaato`**: `d-zero-64k` RLE (`offset=1`) decode is **19.08x native / 14.32x wasm / 2.58x wasm-gc / 2.82x js** faster (`gaato` `@blit.forward` copies `offset=1` matches byte-by-byte; ours splats into `u64`/`V128` stores). Compress `c-repeat-1m` **5.69x native / 5.27x wasm**, `c-ascii-4k` **4.32x / 3.21x**, `c-zero-64k` **4.19x / 5.03x**.
+- **Weak SIMD on text compression (real, low-CV on x86)**: `c-text-64k` `SIMD/scalar` is **0.91 Linux / 0.87 Windows native** (CV <= 1.8%) and `c-offset-1` **0.91 Linux / 0.89 Windows** (CV <= 0.9%). `count_match_simd` builds vectors with `splat`+`replace_lane` from 4 scalar loads and uses `i8x16_bitmask`, which loses to scalar `u64` XOR + `ctz` on short text matches. Use `simd=false` for mixed text on x86 native/wasm.
+- **Weak literal-copy cases vs `gaato`**: `c-random-64k` `best-ours` is **0.84 native / 0.27 wasm / 0.11 wasm-gc** (~3.7x slower on `wasm`, ~9x slower on `wasm-gc`); `d-random-64k` (one ~64 KiB literal) is **0.66 native / 0.38 wasm / 0.07 wasm-gc**; `d-ascii-4k` on `wasm-gc` is **0.27x**. Cause: our long-literal loop copies `u64` words or `splat`/`replace_lane` vectors into `FixedArray[Byte]` (synthesized byte-wise GC array stores on `wasm-gc`), whereas `gaato` uses one bulk `blit` (`memory.copy` on `wasm`, `array.copy`/`memcpy` block move on `wasm-gc`).
+
 ## References
 
 - Upstream repository: <https://github.com/google/snappy> (v1.2.2, commit
