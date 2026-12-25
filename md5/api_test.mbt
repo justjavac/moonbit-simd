@@ -321,7 +321,7 @@ test "hash_many preserves caller canaries and view contents" {
     let ln = pool[j % 11]
     let start = 37 + j * stride
     let msg = t_pattern_bytes(ln, j * 17 + 3)
-    expected_msgs.push(msg)
+    expected_msgs.push(@core_md5.sum(msg))
     fa.blit_from_bytes(start, msg, 0, ln)
     views.push(bs[start:start + ln])
   }
