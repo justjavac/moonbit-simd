@@ -236,7 +236,11 @@ revalidate APIs, fallbacks, and benchmark assumptions after toolchain changes.
   `moon.mod` modules) to `moon check`/`info`/`fmt`/`test`; directory filters like
   `./memchr` alone skip subpackage tests and their `.trace.source` files.
   Manual CI dispatch accepts optional `modules` (comma-separated names) to run
-  just those modules without `Shared checks`. Use
+  just those modules without `Shared checks`. CI splits `test` (Linux/Windows
+  `other_matrix` in parallel) and `test_macos` (`macos_matrix` capped with
+  `max-parallel: 2`) under the same `Test <module> (<flag>)` job names so hosted
+  macOS jobs wait in matrix-pending state instead of aging out in runner queues.
+  Use
   `scripts/coverage_report.mbtx` to export filtered native Cobertura reports,
   matching the current CI workflow.
 - For the JavaScript string kernel, CI also runs instrumented tests in

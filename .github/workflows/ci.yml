@@ -26,6 +26,8 @@ jobs:
     timeout-minutes: 5
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
+      other_matrix: ${{ steps.matrix.outputs.other_matrix }}
+      macos_matrix: ${{ steps.matrix.outputs.macos_matrix }}
       has_modules: ${{ steps.matrix.outputs.has_modules }}
       shared: ${{ steps.matrix.outputs.shared }}
     steps:
@@ -60,7 +62,110 @@ jobs:
       id-token: write
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+      matrix: ${{ fromJSON(needs.plan.outputs.other_matrix) }}
+    env:
+      # The SIMD API is experimental; toolchain versions are recorded in the logs.
+      MOONBIT_INSTALL_VERSION: nightly
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js for the JavaScript backend
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Set up the native Windows compiler
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Install MoonBit
+        uses: ./.github/actions/setup-moonbit
+        with:
+          version: nightly
+
+      - name: Record toolchain versions
+        run: moon version --all
+
+      - name: Update the Mooncakes index
+        run: moon update
+
+      - name: Check module on all supported backends
+        run: moon check ${{ matrix.package_paths }} --target all --deny-warn
+
+      - name: Generate public interfaces
+        run: moon info ${{ matrix.package_paths }}
+
+      - name: Format MoonBit sources
+        run: moon fmt ${{ matrix.package_paths }}
+
+      - name: Check module benchmark adapters
+        run: moon -C benchmarks check --target all --deny-warn ${{ matrix.bench_paths }}
+
+      - name: Generate module benchmark interfaces
+        run: moon -C benchmarks info ${{ matrix.bench_paths }}
+
+      - name: Verify generated and formatted files
+        run: git diff --exit-code -- ${{ matrix.module }} benchmarks
+
+      - name: Verify module benchmark adapters
+        run: moon -C benchmarks test --target all ${{ matrix.bench_paths }}
+
+      - name: Test module on all supported backends
+        run: moon test ${{ matrix.package_paths }} --target all
+
+      - name: Test native with coverage
+        run: moon test ${{ matrix.package_paths }} --target native --enable-coverage
+
+      - name: Generate filtered native Cobertura report
+        run: moon run scripts/coverage_report.mbtx ${{ matrix.flag }} ${{ matrix.module }}
+
+      - name: Test JavaScript string paths with coverage
+        if: matrix.module == 'string'
+        run: moon test string --target js --enable-coverage --target-dir _build/string-js-coverage
+
+      - name: Generate the JavaScript string coverage report
+        if: matrix.module == 'string'
+        run: moon run scripts/coverage_report.mbtx ${{ matrix.flag }} --string-js
+
+      - name: List coverage reports
+        id: coverage
+        shell: bash
+        run: |
+          files=$(printf '%s,' coverage-*.xml)
+          echo "files=${files%,}" >> "$GITHUB_OUTPUT"
+
+      - name: Save the coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ matrix.module }}-${{ matrix.flag }}
+          path: coverage-*.xml
+          if-no-files-found: error
+
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@v5
+        with:
+          use_oidc: true
+          files: ${{ steps.coverage.outputs.files }}
+          flags: ${{ matrix.flag }}
+          name: ${{ matrix.module }}-${{ matrix.flag }}
+          disable_search: true
+          fail_ci_if_error: true
+
+  test_macos:
+    name: Test ${{ matrix.module }} (${{ matrix.flag }})
+    needs: plan
+    if: needs.plan.outputs.has_modules == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      # Keep at most two macOS jobs in the hosted runner queue at once so queued
+      # jobs never age out in periodic backend queue sweeps; others stay waiting.
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.plan.outputs.macos_matrix) }}
     env:
       # The SIMD API is experimental; toolchain versions are recorded in the logs.
       MOONBIT_INSTALL_VERSION: nightly

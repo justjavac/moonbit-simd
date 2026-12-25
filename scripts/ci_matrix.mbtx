@@ -88,8 +88,8 @@ fn shared_changed(paths : ArrayView[String]) -> Bool {
 }
 
 ///|
-/// Expands selected libraries into independent operating-system jobs.
-fn matrix(libraries : ArrayView[String]) -> Json {
+/// Expands selected libraries into OS jobs filtered by `macos` selector (all when `None`).
+fn matrix_filter(libraries : ArrayView[String], macos : Bool?) -> Json {
   let jobs : Array[Json] = []
   for name in libraries {
     let bench_paths = benchmark_paths(name)
@@ -99,16 +99,29 @@ fn matrix(libraries : ArrayView[String]) -> Json {
         ("macos-latest", "macos"),
         ("windows-latest", "windows"),
       ] {
-      jobs.push({
-        "module": name,
-        "os": os,
-        "flag": flag,
-        "package_paths": package_paths(name),
-        "bench_paths": bench_paths,
-      })
+      let keep = match macos {
+        None => true
+        Some(true) => flag == "macos"
+        Some(false) => flag != "macos"
+      }
+      if keep {
+        jobs.push({
+          "module": name,
+          "os": os,
+          "flag": flag,
+          "package_paths": package_paths(name),
+          "bench_paths": bench_paths,
+        })
+      }
     }
   }
   { "include": Json(jobs) }
+}
+
+///|
+/// Expands selected libraries into independent operating-system jobs.
+fn matrix(libraries : ArrayView[String]) -> Json {
+  matrix_filter(libraries, None)
 }
 
 ///|
@@ -158,6 +171,29 @@ fn self_test() -> Unit raise {
     fail("Missing matrix")
   }
   assert_eq(jobs.length(), 3)
+  guard matrix_filter(["pinyin", "memchr"], Some(false))
+    is { "include": Array(ojobs), .. } else {
+    fail("Missing other OS matrix")
+  }
+  guard matrix_filter(["pinyin", "memchr"], Some(true))
+    is { "include": Array(mjobs), .. } else {
+    fail("Missing macOS matrix")
+  }
+  guard matrix(["pinyin", "memchr"]) is { "include": Array(alljobs), .. } else {
+    fail("Missing full matrix")
+  }
+  assert_eq(alljobs.length(), 6)
+  assert_eq(ojobs.length(), 4)
+  assert_eq(mjobs.length(), 2)
+  assert_eq(ojobs.length() + mjobs.length(), alljobs.length())
+  for j in ojobs {
+    assert_true(j is { "flag": "linux", .. } || j is { "flag": "windows", .. })
+  }
+  for j in mjobs {
+    assert_true(j is { "flag": "macos", "os": "macos-latest", .. })
+  }
+  assert_eq(matrix_filter([], Some(false)), { "include": [] })
+  assert_eq(matrix_filter([], Some(true)), { "include": [] })
   assert_eq(
     jobs[0],
     (
@@ -238,6 +274,10 @@ async fn main {
       previous +
       "matrix=" +
       value +
+      "\nother_matrix=" +
+      matrix_filter(selected, Some(false)).stringify() +
+      "\nmacos_matrix=" +
+      matrix_filter(selected, Some(true)).stringify() +
       "\nhas_modules=" +
       (!selected.is_empty()).to_string() +
       "\nshared=" +
