@@ -46,9 +46,13 @@ for installation, APIs, and examples; [moon.work](moon.work) links local sources
 
 ## Portability
 
-CI tests Windows, Linux, and macOS (ARM64) on `native`, `wasm`, `wasm-gc`, and
-`js`. Where implemented, `V128` kernels run on native and linear-memory Wasm;
-Wasm GC/JS use scalar code. Ryu is scalar on every target. Guides document
+Libraries support Windows, Linux, and macOS (ARM64) on `native`, `wasm`,
+`wasm-gc`, and `js`. Push and pull-request CI runs four-backend tests on Linux
+and Windows plus `Shared checks`; macOS tests run on opt-in manual CI dispatch
+(`include_macos=true`, best one module per dispatch on a branch) because hosted
+macOS runners on this account can leave queued jobs unassigned until queue TTL
+cancellation. Where implemented, `V128` kernels run on native and linear-memory
+Wasm; Wasm GC/JS use scalar code. Ryu is scalar on every target. Guides document
 dispatch and limits.
 
 Use [MoonBit nightly](https://www.moonbitlang.com/download), a platform C compiler

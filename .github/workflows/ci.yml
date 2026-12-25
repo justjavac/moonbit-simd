@@ -11,6 +11,11 @@ on:
         type: string
         required: false
         default: ""
+      include_macos:
+        description: Also run the macOS test matrix (opt-in; prefer one module per dispatch)
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -154,7 +159,7 @@ jobs:
   test_macos:
     name: Test ${{ matrix.module }} (${{ matrix.flag }})
     needs: plan
-    if: needs.plan.outputs.has_modules == 'true'
+    if: needs.plan.outputs.has_modules == 'true' && github.event_name == 'workflow_dispatch' && inputs.include_macos == true
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     permissions:
@@ -162,8 +167,9 @@ jobs:
       id-token: write
     strategy:
       fail-fast: false
-      # Keep at most two macOS jobs in the hosted runner queue at once so queued
-      # jobs never age out in periodic backend queue sweeps; others stay waiting.
+      # Opt-in manual dispatch only. Hosted macOS jobs all enter runner queues at
+      # creation even with max-parallel, so push/PR gates run Linux and Windows;
+      # this limit only caps concurrent macOS runners on explicit dispatches.
       max-parallel: 2
       matrix: ${{ fromJSON(needs.plan.outputs.macos_matrix) }}
     env:

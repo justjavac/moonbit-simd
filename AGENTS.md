@@ -210,9 +210,12 @@ revalidate APIs, fallbacks, and benchmark assumptions after toolchain changes.
   partial uploads and mixtures from different runs or rerun attempts within a
   module snapshot. Manual Benchmarks dispatch accepts `scope` (one library or
   `all`) or optional comma-separated `libraries`; `measure` runs Linux/Windows
-  in parallel and `measure_macos` caps macOS admission with `max-parallel: 2`
-  so hosted macOS jobs do not sit deep in runner queues. Keep local measurements
-  explicitly labeled as local.
+  in parallel and `measure_macos` caps concurrent macOS runs with `max-parallel: 2`.
+  Note `max-parallel` still queues every matrix job in the runner backend at
+  once (`status: queued` from creation), so multi-module macOS matrices on `main`
+  can be TTL-cancelled; per-module branch dispatches (one macOS job per run) are
+  the reliable way to collect complete macOS snapshots on this account. Keep
+  local measurements explicitly labeled as local.
 - Keep `BENCHMARK.md` concise: key findings, representative comparison tables,
   API/adaptation costs, and runner context. Mark CV >= 5% as possible noise;
   a bold best mean does not establish statistical significance.
@@ -236,11 +239,16 @@ revalidate APIs, fallbacks, and benchmark assumptions after toolchain changes.
   `moon.mod` modules) to `moon check`/`info`/`fmt`/`test`; directory filters like
   `./memchr` alone skip subpackage tests and their `.trace.source` files.
   Manual CI dispatch accepts optional `modules` (comma-separated names) to run
-  just those modules without `Shared checks`. CI splits `test` (Linux/Windows
-  `other_matrix` in parallel) and `test_macos` (`macos_matrix` capped with
-  `max-parallel: 2`) under the same `Test <module> (<flag>)` job names so hosted
-  macOS jobs wait in matrix-pending state instead of aging out in runner queues.
-  Use
+  just those modules without `Shared checks`. CI `test` runs `other_matrix`
+  (Linux/Windows) on push/PR/dispatch; `test_macos` (`macos_matrix`) runs only on
+  `workflow_dispatch` with `include_macos=true` (default `false`). Do NOT put
+  macOS jobs unconditionally into push/PR gates on this account: hosted macOS
+  jobs all enter runner `queued` immediately even with `max-parallel`, and queue
+  sweeps cancel unassigned jobs (`runner_id: 0`, 0 steps run) after ~15-45
+  minutes, turning `main` CI runs `cancelled`/`failure`. Obtain full three-OS
+  green runs via single-module `workflow_dispatch` retries (with
+  `include_macos=true`) on temporary branches pointing at the target commit,
+  then cancel nothing on `main` and delete branch refs afterwards. Use
   `scripts/coverage_report.mbtx` to export filtered native Cobertura reports,
   matching the current CI workflow.
 - For the JavaScript string kernel, CI also runs instrumented tests in
